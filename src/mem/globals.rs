@@ -24,6 +24,11 @@ pub fn get_memory_card(ctx: &Ctx) -> Option<GameInstance> {
   Some(GameInstance::new(address, "CMemoryCardSys".to_string()))
 }
 
+pub fn get_game_state(ctx: &Ctx) -> Option<GameInstance> {
+  let address = ctx.mem.read_u32(ctx.symbol("gpGameState")?)?;
+  Some(GameInstance::new(address, "CGameState".to_string()))
+}
+
 pub fn get_tweak_player(ctx: &Ctx) -> Option<GameInstance> {
   let address = ctx.mem.read_u32(ctx.symbol("gpTweakPlayer")?)?;
   Some(GameInstance::new(address, "CTweakPlayer".to_string()))

@@ -151,12 +151,7 @@ impl AppWindow {
     let caps = surface.get_capabilities(&adapter);
     let frame_limit = FrameLimit::Fps60;
     config.present_mode = pick_present_mode(&caps.present_modes, frame_limit);
-    if let Some(srgb) = caps
-      .formats
-      .iter()
-      .copied()
-      .find(|f| f.is_srgb())
-    {
+    if let Some(srgb) = caps.formats.iter().copied().find(|f| f.is_srgb()) {
       config.format = srgb;
     }
     surface.configure(&device, &config);
@@ -395,6 +390,10 @@ impl AppWindow {
                 ui.checkbox(
                   &mut self.world.reposition_failsafe_enabled,
                   "Collision reposition failsafe",
+                );
+                ui.checkbox(
+                  &mut self.world.position_trail_enabled,
+                  "Position trail (30s)",
                 );
                 ui.menu_button("Loading status", |ui| {
                   let display = &mut self.world.resource_name_display;

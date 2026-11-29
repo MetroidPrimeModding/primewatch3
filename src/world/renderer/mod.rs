@@ -22,6 +22,7 @@ mod camera;
 mod entities;
 mod gpu;
 mod shadow;
+mod trail;
 mod ui;
 
 use std::collections::{BTreeMap, HashMap, HashSet};
@@ -33,7 +34,7 @@ use crate::gl::mesh::DynamicMesh;
 use crate::gl::shader::WorldPipelines;
 use crate::gl::{WORLD_COLOR_FORMAT, WORLD_DEPTH_FORMAT, shapes};
 use crate::mem::game_object_utils::{TUniqueID, get_object_by_entity_id};
-use crate::mem::globals::get_state_manager;
+use crate::mem::globals::{get_game_state, get_state_manager};
 use crate::mem::math_utils::{read_as_quat, read_as_transform, read_as_vec3};
 use crate::mem::resource_names::{ResourceNameDisplay, ResourceNames};
 use crate::structs::prime_structs::GameInstance;
@@ -197,6 +198,10 @@ pub struct WorldRenderer {
   /// alongside the safe one.
   player_diverged_frames: u32,
   pub player_look_vec: Vec3,
+  /// Whether the recent-position trail is recorded and drawn. Toggled from the
+  /// Tools menu.
+  pub position_trail_enabled: bool,
+  position_trail: trail::PositionTrail,
 
   // --- GPU state ---
   size: (u32, u32),
@@ -287,6 +292,8 @@ impl WorldRenderer {
       last_non_colliding: PlayerGhost::default(),
       player_diverged_frames: 0,
       player_look_vec: Vec3::ZERO,
+      position_trail_enabled: true,
+      position_trail: trail::PositionTrail::default(),
       size,
       color,
       depth,
@@ -478,6 +485,17 @@ impl WorldRenderer {
       self.player_diverged_frames = 0;
     }
 
+    if self.position_trail_enabled {
+      let igt = get_game_state(ctx)
+        .and_then(|gs| gs.get_member(ctx, "playtime"))
+        .and_then(|m| m.read_f64(ctx));
+      if let Some(igt) = igt {
+        self.position_trail.record(igt, self.player.position);
+      }
+    } else {
+      self.position_trail.clear();
+    }
+
     // --- camera manager -> in-game camera (keep last good value on a `None`) ---
     if let Some(cam_mgr) = sm
       .as_ref()
@@ -630,6 +648,15 @@ impl WorldRenderer {
         };
         self.render_buff.set_color(color);
         self.render_buff.add_line(rf.center, a.end_point);
+      }
+      self.render_buff.set_color([1.0, 1.0, 1.0, 1.0]);
+    }
+
+    if self.position_trail_enabled {
+      self.render_buff.set_transform(Mat4::IDENTITY);
+      for (a, b, color) in self.position_trail.segments() {
+        self.render_buff.set_color(color);
+        self.render_buff.add_line(a, b);
       }
       self.render_buff.set_color([1.0, 1.0, 1.0, 1.0]);
     }

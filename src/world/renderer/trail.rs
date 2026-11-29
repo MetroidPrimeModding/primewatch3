@@ -1,0 +1,171 @@
+//! The recent-position trail: the player's last few seconds of movement,
+//! keyed by in-game time (`CGameState::mPlayTime`) rather than wall-clock so
+//! pauses, frame advance and emulation speed don't distort it.
+//!
+//! Coloured by speed relative to the window: red is the slowest segment,
+//! yellow is the time-weighted average, green is the fastest.
+
+use std::collections::VecDeque;
+
+use glam::Vec3;
+
+/// Seconds of in-game time kept.
+pub const TRAIL_SECONDS: f64 = 30.0;
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Sample {
+  igt: f64,
+  pos: Vec3,
+}
+
+#[derive(Debug, Default)]
+pub struct PositionTrail {
+  samples: VecDeque<Sample>,
+}
+
+impl PositionTrail {
+  pub fn clear(&mut self) {
+    self.samples.clear();
+  }
+
+  /// IGT that doesn't advance (paused, same frame re-read) adds nothing. IGT
+  /// moving backwards means a load or savestate: the old trail no longer
+  /// describes a path to here, so it's dropped.
+  pub fn record(&mut self, igt: f64, pos: Vec3) {
+    if let Some(last) = self.samples.back() {
+      if igt < last.igt {
+        self.samples.clear();
+      } else if igt == last.igt {
+        return;
+      }
+    }
+    self.samples.push_back(Sample { igt, pos });
+    while self
+      .samples
+      .front()
+      .is_some_and(|s| igt - s.igt > TRAIL_SECONDS)
+    {
+      self.samples.pop_front();
+    }
+  }
+
+  /// Line segments as `(start, end, rgba)`, oldest first.
+  pub fn segments(&self) -> Vec<(Vec3, Vec3, [f32; 4])> {
+    let spans: Vec<(Vec3, Vec3, f32)> = self
+      .samples
+      .iter()
+      .zip(self.samples.iter().skip(1))
+      .filter_map(|(a, b)| {
+        let dt = (b.igt - a.igt) as f32;
+        (dt > 0.0).then(|| (a.pos, b.pos, a.pos.distance(b.pos) / dt))
+      })
+      .collect();
+    let (Some(min), Some(max)) = (
+      spans.iter().map(|s| s.2).reduce(f32::min),
+      spans.iter().map(|s| s.2).reduce(f32::max),
+    ) else {
+      return Vec::new();
+    };
+    let total_time = (self.samples.back().unwrap().igt - self.samples.front().unwrap().igt) as f32;
+    let total_dist: f32 = spans.iter().map(|s| s.0.distance(s.1)).sum();
+    // Time-weighted, so a long pause counts for what it was.
+    let mean = total_dist / total_time;
+    spans
+      .into_iter()
+      .filter(|(a, b, _)| a != b)
+      .map(|(a, b, speed)| (a, b, speed_color(speed, min, mean, max)))
+      .collect()
+  }
+}
+
+/// Red at `min`, yellow at `mean`, green at `max`. A side of the scale with no
+/// range (e.g. constant speed) maps to yellow.
+fn speed_color(speed: f32, min: f32, mean: f32, max: f32) -> [f32; 4] {
+  let frac = |lo: f32, hi: f32| {
+    if hi - lo <= f32::EPSILON {
+      1.0
+    } else {
+      ((speed - lo) / (hi - lo)).clamp(0.0, 1.0)
+    }
+  };
+  if speed <= mean {
+    [1.0, frac(min, mean), 0.0, 1.0]
+  } else {
+    [1.0 - frac(mean, max), 1.0, 0.0, 1.0]
+  }
+}
+
+#[cfg(test)]
+mod tests {
+  use super::*;
+
+  fn line(trail: &mut PositionTrail, speed: f32, seconds: u32) {
+    let start = trail.samples.back().map_or(0.0, |s| s.igt);
+    let x0 = trail.samples.back().map_or(0.0, |s| s.pos.x);
+    for i in 0..=seconds * 10 {
+      let t = i as f32 / 10.0;
+      trail.record(start + t as f64, Vec3::new(x0 + speed * t, 0.0, 0.0));
+    }
+  }
+
+  fn color_of(segs: &[(Vec3, Vec3, [f32; 4])], x: f32) -> [f32; 4] {
+    segs.iter().find(|s| s.0.x <= x && x < s.1.x).unwrap().2
+  }
+
+  #[test]
+  fn slowest_is_red_fastest_is_green_average_is_yellow() {
+    let mut t = PositionTrail::default();
+    // 1 s at speed 1, 1 s at speed 3, 1 s at speed 5: mean 3.
+    let mut x = 0.0;
+    for (i, v) in [1.0f32, 3.0, 5.0].into_iter().enumerate() {
+      t.record(i as f64, Vec3::new(x, 0.0, 0.0));
+      x += v;
+    }
+    t.record(3.0, Vec3::new(x, 0.0, 0.0));
+    let segs = t.segments();
+    assert_eq!(color_of(&segs, 0.5), [1.0, 0.0, 0.0, 1.0]);
+    assert_eq!(color_of(&segs, 2.0), [1.0, 1.0, 0.0, 1.0]);
+    assert_eq!(color_of(&segs, 6.0), [0.0, 1.0, 0.0, 1.0]);
+  }
+
+  #[test]
+  fn constant_speed_is_all_yellow() {
+    let mut t = PositionTrail::default();
+    line(&mut t, 4.0, 3);
+    assert!(t.segments().iter().all(|s| s.2 == [1.0, 1.0, 0.0, 1.0]));
+  }
+
+  #[test]
+  fn old_samples_are_pruned() {
+    let mut t = PositionTrail::default();
+    line(&mut t, 1.0, 40);
+    let first = t.samples.front().unwrap().igt;
+    let last = t.samples.back().unwrap().igt;
+    assert!(last - first <= TRAIL_SECONDS);
+  }
+
+  #[test]
+  fn igt_going_backwards_resets_the_trail() {
+    let mut t = PositionTrail::default();
+    line(&mut t, 5.0, 3);
+    t.record(1.0, Vec3::ZERO);
+    assert_eq!(t.samples.len(), 1);
+  }
+
+  #[test]
+  fn a_stationary_player_draws_nothing() {
+    let mut t = PositionTrail::default();
+    for i in 0..10 {
+      t.record(i as f64, Vec3::ONE);
+    }
+    assert!(t.segments().is_empty());
+  }
+
+  #[test]
+  fn repeated_igt_is_ignored() {
+    let mut t = PositionTrail::default();
+    t.record(1.0, Vec3::ZERO);
+    t.record(1.0, Vec3::X);
+    assert_eq!(t.samples.len(), 1);
+  }
+}
