@@ -12,6 +12,12 @@ use glam::Vec3;
 /// Seconds of in-game time kept.
 pub const TRAIL_SECONDS: f64 = 30.0;
 
+/// A sample pair faster than this (world units per second) is a teleport
+/// (cutscene warp, load), not movement: it's left out of the trail and the
+/// colour scale, which it would otherwise swamp. Even boosted/falling movement
+/// stays well under this.
+const TELEPORT_SPEED: f32 = 200.0;
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct Sample {
   igt: f64,
@@ -51,13 +57,14 @@ impl PositionTrail {
 
   /// Line segments as `(start, end, rgba)`, oldest first.
   pub fn segments(&self) -> Vec<(Vec3, Vec3, [f32; 4])> {
-    let spans: Vec<(Vec3, Vec3, f32)> = self
+    let spans: Vec<(Vec3, Vec3, f32, f32)> = self
       .samples
       .iter()
       .zip(self.samples.iter().skip(1))
       .filter_map(|(a, b)| {
         let dt = (b.igt - a.igt) as f32;
-        (dt > 0.0).then(|| (a.pos, b.pos, a.pos.distance(b.pos) / dt))
+        let speed = a.pos.distance(b.pos) / dt;
+        (dt > 0.0 && speed <= TELEPORT_SPEED).then_some((a.pos, b.pos, speed, dt))
       })
       .collect();
     let (Some(min), Some(max)) = (
@@ -66,14 +73,14 @@ impl PositionTrail {
     ) else {
       return Vec::new();
     };
-    let total_time = (self.samples.back().unwrap().igt - self.samples.front().unwrap().igt) as f32;
+    let total_time: f32 = spans.iter().map(|s| s.3).sum();
     let total_dist: f32 = spans.iter().map(|s| s.0.distance(s.1)).sum();
     // Time-weighted, so a long pause counts for what it was.
     let mean = total_dist / total_time;
     spans
       .into_iter()
-      .filter(|(a, b, _)| a != b)
-      .map(|(a, b, speed)| (a, b, speed_color(speed, min, mean, max)))
+      .filter(|(a, b, ..)| a != b)
+      .map(|(a, b, speed, _)| (a, b, speed_color(speed, min, mean, max)))
       .collect()
   }
 }
@@ -126,6 +133,18 @@ mod tests {
     assert_eq!(color_of(&segs, 0.5), [1.0, 0.0, 0.0, 1.0]);
     assert_eq!(color_of(&segs, 2.0), [1.0, 1.0, 0.0, 1.0]);
     assert_eq!(color_of(&segs, 6.0), [0.0, 1.0, 0.0, 1.0]);
+  }
+
+  #[test]
+  fn teleports_are_neither_drawn_nor_counted() {
+    let mut t = PositionTrail::default();
+    t.record(0.0, Vec3::ZERO);
+    t.record(1.0, Vec3::new(2.0, 0.0, 0.0));
+    t.record(2.0, Vec3::new(1000.0, 0.0, 0.0));
+    t.record(3.0, Vec3::new(1002.0, 0.0, 0.0));
+    let segs = t.segments();
+    assert_eq!(segs.len(), 2);
+    assert!(segs.iter().all(|s| s.2 == [1.0, 1.0, 0.0, 1.0]));
   }
 
   #[test]
