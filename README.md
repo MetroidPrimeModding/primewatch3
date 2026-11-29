@@ -78,6 +78,13 @@ Start Dolphin, load Metroid Prime, and Prime Watch will attach on its own.
 
 ## Version History
 
+### 1.5.4
+- Position trail (30 seconds)
+- Prototype predictive camera
+
+### 1.5.3
+- Aether depth script
+
 ### 1.5.2
 - Add script for showing Essence's trigger flags (InMaxRange/TooClose are the most important ones)
 
