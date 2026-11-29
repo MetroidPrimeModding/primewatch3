@@ -1,5 +1,6 @@
 use glam::{Mat4, Quat, Vec2, Vec3, Vec4};
 
+use super::predictive::PredictivePose;
 use super::types::{CameraMode, GameCamera, OrbitPlayerCameraOrigin};
 
 pub(crate) fn orbit_z_nudge(origin: OrbitPlayerCameraOrigin, morphed: bool) -> f32 {
@@ -53,6 +54,7 @@ pub(super) fn game_cam_view(transform: Mat4) -> Mat4 {
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct CameraParams {
   pub camera_mode: CameraMode,
+  pub predictive: PredictivePose,
   pub orbit: OrbitPlayerCameraOrigin,
   pub fov: f32,
   pub aspect: f32,
@@ -85,6 +87,17 @@ pub(crate) fn compute_camera(p: &CameraParams) -> CameraResult {
       look_pos.z += orbit_z_nudge(p.orbit, p.player_is_morphed);
       // The quat rotates the xyz, the vec4 subtraction truncates to vec3.
       let eye = look_pos - (angle * Vec3::new(p.distance, 0.0, 0.0));
+      manual_camera_pos = look_pos;
+      (
+        proj,
+        glam::camera::rh::view::look_at_mat4(eye, look_pos, p.up),
+      )
+    }
+    CameraMode::Predictive => {
+      let proj = perspective(p.fov, p.aspect, p.z_near, p.z_far);
+      let mut look_pos = p.predictive.target;
+      look_pos.z += orbit_z_nudge(p.orbit, p.player_is_morphed);
+      let eye = look_pos + p.predictive.eye_offset();
       manual_camera_pos = look_pos;
       (
         proj,
@@ -143,7 +156,7 @@ pub(crate) fn preserve_eye_on_mode_switch(
   manual_camera_pos: &mut Vec3,
 ) {
   match (prev, new) {
-    (CameraMode::FollowPlayer, CameraMode::Detached) => {
+    (CameraMode::FollowPlayer | CameraMode::Predictive, CameraMode::Detached) => {
       *manual_camera_pos = eye;
     }
     (CameraMode::Detached, CameraMode::FollowPlayer) => {
@@ -232,6 +245,7 @@ mod tests {
   fn base_params() -> CameraParams {
     CameraParams {
       camera_mode: CameraMode::FollowPlayer,
+      predictive: PredictivePose::default(),
       orbit: OrbitPlayerCameraOrigin::Bottom,
       fov: 45.0,
       aspect: 1.5,
@@ -306,6 +320,23 @@ mod tests {
     let r = compute_camera(&p);
     // lookPos.z += 1.35; eye = lookPos - (10,0,0).
     approx(r.eye, Vec3::new(-10.0, 0.0, 1.35));
+  }
+
+  #[test]
+  fn predictive_eye_sits_at_the_pose_azimuth_elevation_and_distance() {
+    let mut p = base_params();
+    p.camera_mode = CameraMode::Predictive;
+    p.predictive = PredictivePose {
+      target: Vec3::new(1.0, 2.0, 3.0),
+      azimuth: -std::f32::consts::FRAC_PI_2, // -Y: right of +X travel
+      elevation: 30.0_f32.to_radians(),
+      distance: 10.0,
+    };
+    let r = compute_camera(&p);
+    let off = r.eye - p.predictive.target;
+    assert!(off.x.abs() < 1e-3 && off.y < 0.0);
+    assert!((off.z.atan2(off.truncate().length()).to_degrees() - 30.0).abs() < 1e-2);
+    assert!((off.length() - 10.0).abs() < 1e-3);
   }
 
   #[test]

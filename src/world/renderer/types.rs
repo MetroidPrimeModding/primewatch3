@@ -16,6 +16,7 @@ pub enum CullType {
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum CameraMode {
   FollowPlayer,
+  Predictive,
   Detached,
   GameCam,
 }

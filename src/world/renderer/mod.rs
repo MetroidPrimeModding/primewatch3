@@ -53,6 +53,9 @@ pub use types::{
   PlayerClipConfig, PlayerGhost, ShadowConfig, TextOverlay, TriggerRenderConfig, WorldInput,
 };
 
+mod camera_hints;
+mod hints_ui;
+mod predictive;
 mod types;
 
 fn read_vec3_member(ctx: &Ctx, parent: &GameInstance, name: &str) -> Option<Vec3> {
@@ -121,6 +124,12 @@ pub struct WorldRenderer {
   /// a menu-driven mode switch and preserve the camera's eye position across
   /// it -- see [`camera::preserve_eye_on_mode_switch`].
   prev_camera_mode: CameraMode,
+  predictive_cam: predictive::PredictiveCamera,
+  pub camera_hints: camera_hints::CameraHints,
+  pub show_camera_hints: bool,
+  /// Last good `CGameState::mPlayTime` read; keys camera hints.
+  pub igt: Option<f64>,
+  last_update_time: Option<std::time::Instant>,
   pub orbit_player_camera_origin: OrbitPlayerCameraOrigin,
   pub trigger_render_config: TriggerRenderConfig,
   pub actor_render_config: ActorRenderConfig,
@@ -266,6 +275,11 @@ impl WorldRenderer {
       culling: CullType::Back,
       camera_mode: CameraMode::FollowPlayer,
       prev_camera_mode: CameraMode::FollowPlayer,
+      predictive_cam: predictive::PredictiveCamera::default(),
+      camera_hints: camera_hints::CameraHints::default(),
+      show_camera_hints: false,
+      igt: None,
+      last_update_time: None,
       orbit_player_camera_origin: OrbitPlayerCameraOrigin::Center,
       trigger_render_config: TriggerRenderConfig::default(),
       actor_render_config: ActorRenderConfig::default(),
@@ -485,11 +499,14 @@ impl WorldRenderer {
       self.player_diverged_frames = 0;
     }
 
+    if let Some(igt) = get_game_state(ctx)
+      .and_then(|gs| gs.get_member(ctx, "playtime"))
+      .and_then(|m| m.read_f64(ctx))
+    {
+      self.igt = Some(igt);
+    }
     if self.position_trail_enabled {
-      let igt = get_game_state(ctx)
-        .and_then(|gs| gs.get_member(ctx, "playtime"))
-        .and_then(|m| m.read_f64(ctx));
-      if let Some(igt) = igt {
+      if let Some(igt) = self.igt {
         self.position_trail.record(igt, self.player.position);
       }
     } else {
@@ -541,9 +558,28 @@ impl WorldRenderer {
       );
     }
 
+    let now = std::time::Instant::now();
+    let dt = self
+      .last_update_time
+      .replace(now)
+      .map_or(0.0, |t| (now - t).as_secs_f32().min(0.1));
+    if self.camera_mode == CameraMode::Predictive {
+      self.predictive_cam.update(predictive::PredictiveFrame {
+        dt,
+        position: self.player.position,
+        velocity: self.player.velocity,
+        user_distance: self.distance,
+        igt: self.igt,
+        hints: &self.camera_hints,
+      });
+    } else {
+      self.predictive_cam.reset();
+    }
+
     // --- camera setup ---
     let res = camera::compute_camera(&camera::CameraParams {
       camera_mode: self.camera_mode,
+      predictive: self.predictive_cam.pose,
       orbit: self.orbit_player_camera_origin,
       fov: self.fov,
       aspect: self.aspect,

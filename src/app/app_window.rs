@@ -434,6 +434,19 @@ impl AppWindow {
       }
     }
 
+    if self.world.show_camera_hints {
+      let mut open = true;
+      egui::Window::new("Camera Hints")
+        .default_width(420.0)
+        .open(&mut open)
+        .show(&egui_ctx, |ui| {
+          self.world.render_camera_hints(ui, fs.toasts)
+        });
+      if !open {
+        self.world.show_camera_hints = false;
+      }
+    }
+
     // --- NOT LOADED error panel -------------------------------------
     //
     // Only shown while defs are missing — it's a blocking error with a Reload
