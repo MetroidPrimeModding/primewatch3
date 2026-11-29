@@ -40,7 +40,7 @@ pub struct DolphinMemoryAccess {
 impl DolphinMemoryAccess {
   pub fn new() -> Self {
     Self {
-      system: System::new(),
+      system: System::new().expect("sysinfo does not support this platform"),
       attached_pid: -1,
       #[cfg(any(target_os = "linux", target_os = "macos"))]
       emu_ram_address_start: std::ptr::null_mut(),

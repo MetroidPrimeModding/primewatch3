@@ -165,6 +165,9 @@ impl AppWindow {
     surface.configure(&device, &config);
 
     let egui_ctx = egui::Context::default();
+    egui_ctx.add_font_provider(Arc::new(
+      egui_system_font_provider::SystemFontProvider::new(),
+    ));
     // Restore window positions/sizes and collapsed/scroll state from the last run.
     ui_state::load(&egui_ctx);
     let egui_state = egui_winit::State::new(
@@ -434,7 +437,7 @@ impl AppWindow {
     // a top-anchored `Area` + `Frame::menu`. The render-config menus live on
     // `WorldRenderer::render_menu`; Attach + Tools are here.
     if defs_loaded {
-      egui::Area::new(egui::Id::new("menu_bar"))
+      egui::Area::new(egui::Id::unique("menu_bar"))
         .fixed_pos(egui::pos2(0.0, 0.0))
         .show(egui_ctx, |ui| {
           egui::Frame::menu(ui.style()).show(ui, |ui| {
@@ -595,7 +598,7 @@ impl AppWindow {
     // another window (no more fighting a monitored-object window for the pointer).
     let mut world_view_input = WorldViewInput::default();
     let screen_rect = egui_ctx.content_rect();
-    egui::Area::new(egui::Id::new("world-background"))
+    egui::Area::new(egui::Id::unique("world-background"))
       .order(egui::Order::Background)
       .fixed_pos(screen_rect.min)
       .show(egui_ctx, |ui| {
@@ -752,7 +755,7 @@ impl AppWindow {
     if let Some(ctx) = ctx.as_ref() {
       for (i, sw) in fs.script_windows.iter().enumerate() {
         let mut window = egui::Window::new(&sw.title)
-          .id(egui::Id::new(("script_window", i, sw.title.as_str())))
+          .id(egui::Id::unique(("script_window", i, sw.title.as_str())))
           .title_bar(sw.title_bar);
         if let Some(anchor) = sw.anchor {
           window = window.anchor(
@@ -781,7 +784,7 @@ impl AppWindow {
 
     // --- WorldStatus / PlayerStatus overlays, only while the memory parse is live.
     if let Some(ctx) = ctx.as_ref() {
-      egui::Area::new(egui::Id::new("world-status-host"))
+      egui::Area::new(egui::Id::unique("world-status-host"))
         .fixed_pos(egui::pos2(0.0, 24.0))
         .show(egui_ctx, |ui| {
           self

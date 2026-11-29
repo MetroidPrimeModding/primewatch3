@@ -17,17 +17,17 @@ pub(super) fn render_patterned_window(
   objects: &BTreeMap<TUniqueID, GameInstance>,
   open: &mut bool,
 ) {
-  let history_id = egui::Id::new("patterned-state-history");
+  let history_id = egui::Id::unique("patterned-state-history");
   let history: HistoryMap = egui_ctx.data_mut(|d| {
     let map = d.get_temp_mut_or_default::<HistoryMap>(history_id);
     observe_all(ctx, objects, map);
     map.clone()
   });
-  let selected_id = egui::Id::new("patterned-selected-uid");
+  let selected_id = egui::Id::unique("patterned-selected-uid");
   let mut selected: Option<TUniqueID> = egui_ctx.data(|d| d.get_temp(selected_id));
-  let diagram_id = egui::Id::new("patterned-diagram-open");
+  let diagram_id = egui::Id::unique("patterned-diagram-open");
   let mut diagram_open: bool = egui_ctx.data(|d| d.get_temp(diagram_id)).unwrap_or(false);
-  let labels_id = egui::Id::new("patterned-diagram-labels");
+  let labels_id = egui::Id::unique("patterned-diagram-labels");
   let mut show_labels: bool = egui_ctx.data(|d| d.get_temp(labels_id)).unwrap_or(false);
 
   egui::Window::new("Patterned AI")

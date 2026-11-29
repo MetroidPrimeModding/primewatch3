@@ -184,7 +184,7 @@ pub(super) fn render_objects_window(
 
     egui::Window::new(&title)
       .open(&mut open)
-      .id(egui::Id::new(("watch", eid)))
+      .id(egui::Id::unique(("watch", eid)))
       .min_size([240.0, 200.0])
       .show(egui_ctx, |ui| {
         egui::ScrollArea::vertical()

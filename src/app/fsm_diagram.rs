@@ -123,7 +123,7 @@ pub(super) fn show_diagram(
     .collect();
   let sizes: Vec<Vec2> = galleys.iter().map(|g| g.size() + NODE_PAD * 2.0).collect();
 
-  let positions_id = egui::Id::new(("fsm-positions", graph.machine));
+  let positions_id = egui::Id::unique(("fsm-positions", graph.machine));
   let stored: Option<Vec<[f32; 2]>> = ui
     .ctx()
     .data_mut(|d| d.get_persisted(positions_id))
@@ -155,7 +155,7 @@ pub(super) fn show_diagram(
         let rect = Rect::from_min_size(positions[i] + origin, sizes[i]);
         let r = ui.interact(
           rect,
-          egui::Id::new(("fsm-node", graph.machine, i)),
+          egui::Id::unique(("fsm-node", graph.machine, i)),
           Sense::drag(),
         );
         if r.dragged() {

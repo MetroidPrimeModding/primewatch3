@@ -66,7 +66,7 @@ impl Toasts {
 
     let now = Instant::now();
     let mut clicked: Option<usize> = None;
-    egui::Area::new(egui::Id::new("toasts"))
+    egui::Area::new(egui::Id::unique("toasts"))
       .anchor(egui::Align2::RIGHT_TOP, egui::vec2(-8.0, 8.0))
       .order(egui::Order::Foreground)
       .interactable(true)
