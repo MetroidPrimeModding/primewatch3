@@ -74,6 +74,14 @@ impl FrameLimit {
   }
 }
 
+/// What one frame's egui passes hand back to [`AppWindow::render`].
+struct UiResults {
+  menu_actions: Vec<MenuAction>,
+  frame_limit: FrameLimit,
+  world_view_size_pts: Option<egui::Vec2>,
+  world_view_input: Option<WorldViewInput>,
+}
+
 /// wgpu + egui render state. Created in `resumed`, dropped when the app exits.
 pub(super) struct AppWindow {
   pub(super) window: Arc<Window>,
@@ -231,13 +239,11 @@ impl AppWindow {
   /// One frame: build the egui UI, render the 3D world, clear to black, paint
   /// egui. `fs` carries the game/UI state owned by [`super::App`].
   pub(super) fn render(&mut self, fs: &mut FrameState) {
-    let defs_loaded = *fs.defs_loaded;
     let frame_start = Instant::now();
     if let Some(interval) = self.frame_limit.interval() {
       // Anchor to the previous deadline to avoid drift, but don't try to catch up after a stall.
       self.next_frame = (self.next_frame + interval).max(frame_start);
     }
-    let mut new_frame_limit = self.frame_limit;
 
     // FPS counter: count frames, recompute at most once per second.
     self.fps_window_frames += 1;
@@ -296,384 +302,25 @@ impl AppWindow {
     };
 
     let raw_input = self.egui_state.take_egui_input(&self.window);
-    self.egui_ctx.begin_pass(raw_input);
-
     let egui_ctx = self.egui_ctx.clone();
-    let mut menu_actions: Vec<MenuAction> = Vec::new();
-    let ctx = if defs_loaded {
-      Some(Ctx::new(&*fs.structs, &*fs.mem, fs.version))
-    } else {
-      None
+    let mut ui_results = UiResults {
+      menu_actions: Vec::new(),
+      frame_limit: self.frame_limit,
+      world_view_size_pts: None,
+      world_view_input: None,
     };
-
-    // --- menu bar --------------------------------------------------------------
-    //
-    // egui 0.36 has no context-level `TopBottomPanel`, so the bar is
-    // a top-anchored `Area` + `Frame::menu`. The render-config menus live on
-    // `WorldRenderer::render_menu`; Attach + Tools are here.
-    if defs_loaded {
-      egui::Area::new(egui::Id::new("menu_bar"))
-        .fixed_pos(egui::pos2(0.0, 0.0))
-        .show(&egui_ctx, |ui| {
-          egui::Frame::menu(ui.style()).show(ui, |ui| {
-            egui::MenuBar::new().ui(ui, |ui| {
-              // Attach.
-              let attached = fs.dolphin.get_attached_pid();
-              let attach_title = if attached > 0 {
-                format!("Attached ({attached})")
-              } else {
-                "Detatched".to_string()
-              };
-              ui.menu_button(attach_title, |ui| {
-                ui.menu_button("Attach", |ui| {
-                  if ui.button("Refresh").clicked() {
-                    menu_actions.push(MenuAction::RefreshPids);
-                  }
-                  ui.separator();
-                  for pid in fs.pids.iter() {
-                    if ui.button(format!("{pid}")).clicked() {
-                      menu_actions.push(MenuAction::Attach(pid.as_u32()));
-                    }
-                  }
-                });
-                if ui
-                  .add_enabled(attached != 0, egui::Button::new("Detatch"))
-                  .clicked()
-                {
-                  menu_actions.push(MenuAction::Detach);
-                }
-                if ui.button("Load from file").clicked() {
-                  menu_actions.push(MenuAction::LoadFromFile);
-                }
-              });
-
-              let version_title = match (*fs.version_override, fs.detected_version) {
-                (Some(v), _) => format!("{} (override)", v.id()),
-                (None, Some(v)) => v.id().to_string(),
-                (None, None) => format!("{}?", fs.version.id()),
-              };
-              ui.menu_button(version_title, |ui| {
-                let auto = match fs.detected_version {
-                  Some(v) => format!("Auto: {v}"),
-                  None => format!("Auto: not detected, using {}", fs.version),
-                };
-                ui.radio_value(fs.version_override, None, auto);
-                ui.separator();
-                for v in GameVersion::ALL {
-                  let label = if v.is_supported(Path::new(DEFS_DIR)) {
-                    v.to_string()
-                  } else {
-                    format!("{v} - no layouts")
-                  };
-                  ui.radio_value(fs.version_override, Some(v), label);
-                }
-              });
-
-              // Culling / Camera / Triggers / Actors.
-              self.world.render_menu(ui);
-
-              // Tools.
-              ui.menu_button("Tools", |ui| {
-                if ui.button("Reload Definitions").clicked() {
-                  menu_actions.push(MenuAction::ReloadDefs);
-                }
-                ui.checkbox(fs.show_raw_data_view, "Raw Data View");
-                ui.checkbox(fs.show_patterned_window, "Patterned AI States");
-                ui.checkbox(
-                  &mut fs.inspector.exact_values,
-                  "Show exact floating point values",
-                );
-                ui.checkbox(
-                  &mut self.world.tri_picker_enabled,
-                  "Collision triangle picker",
-                );
-                ui.checkbox(
-                  &mut self.world.reposition_failsafe_enabled,
-                  "Collision reposition failsafe",
-                );
-                ui.checkbox(
-                  &mut self.world.position_trail_enabled,
-                  "Position trail (30s)",
-                );
-                ui.menu_button("Loading status", |ui| {
-                  let display = &mut self.world.resource_name_display;
-                  ui.radio_value(display, ResourceNameDisplay::Disabled, "Disabled");
-                  ui.radio_value(display, ResourceNameDisplay::Hash, "Hash");
-                  ui.radio_value(display, ResourceNameDisplay::Path, "Path");
-                });
-                ui.menu_button("Frame limit", |ui| {
-                  for limit in FrameLimit::ALL {
-                    ui.radio_value(&mut new_frame_limit, limit, limit.label());
-                  }
-                });
-                ui.separator();
-                ui.checkbox(&mut fs.scripts.show_window, "Scripting");
-                if ui.button("Reload Scripts").clicked() {
-                  menu_actions.push(MenuAction::ReloadScripts);
-                }
-              });
-
-              // FPS counter, pinned to the end of the toolbar.
-              ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                ui.label(format!("{} FPS", self.fps_display));
-              });
-            });
-          });
-        });
-
-      // "Camera Controls" window
-      if self.world.show_exact_camera_controls {
-        let mut open = true;
-        egui::Window::new("Camera Controls")
-          .resizable(false)
-          .open(&mut open)
-          .show(&egui_ctx, |ui| self.world.render_camera_controls(ui));
-        if !open {
-          self.world.show_exact_camera_controls = false;
-        }
-      }
-    }
-
-    if self.world.show_camera_hints {
-      let mut open = true;
-      egui::Window::new("Camera Hints")
-        .default_width(420.0)
-        .open(&mut open)
-        .show(&egui_ctx, |ui| {
-          self.world.render_camera_hints(ui, fs.toasts)
-        });
-      if !open {
-        self.world.show_camera_hints = false;
-      }
-    }
-
-    // --- NOT LOADED error panel -------------------------------------
-    //
-    // Only shown while defs are missing — it's a blocking error with a Reload
-    // action. The former loaded-state "Prime Watch" window was pure noise; the
-    // "Loaded N structs" confirmation is a toast now (`App::new` / `ReloadDefs`).
-    if !defs_loaded {
-      egui::Window::new("NOT LOADED")
-        .resizable(false)
-        .collapsible(false)
-        .show(&egui_ctx, |ui| {
-          ui.label("Script definitions are not currently loaded.");
-          ui.label("These are required to function.");
-          ui.label("Current error:");
-          ui.label(fs.status_text.as_str());
-          if ui.button("Reload").clicked() {
-            menu_actions.push(MenuAction::ReloadDefs);
-          }
-        });
-    }
-
-    // --- the offscreen 3D target + screen-space text overlays ---------------
-    //
-    // Drawn as a full-window background: an `Area` in egui's background layer
-    // pinned to the screen rect, so every `Window`/`Area` floats above it and the
-    // camera look/zoom drag is picked up on any part of the view not covered by
-    // another window (no more fighting a monitored-object window for the pointer).
-    let mut world_view_size_pts: Option<egui::Vec2> = None;
-    let mut world_view_input = WorldViewInput::default();
-    let screen_rect = egui_ctx.content_rect();
-    egui::Area::new(egui::Id::new("world-background"))
-      .order(egui::Order::Background)
-      .fixed_pos(screen_rect.min)
-      .show(&egui_ctx, |ui| {
-        ui.set_min_size(screen_rect.size());
-        let avail = screen_rect.size();
-        world_view_size_pts = Some(avail);
-        // Sense drag/scroll on the image itself — this is the camera look/zoom
-        // input (see `WorldViewInput`), consumed next frame by `InputState::plan`.
-        // Primary drag orbits/looks; middle drag pans the detached camera.
-        let resp = ui.add(
-          egui::Image::new(egui::load::SizedTexture::new(world_texture, avail))
-            .sense(egui::Sense::click_and_drag()),
-        );
-        let rect = resp.rect;
-        if resp.dragged_by(egui::PointerButton::Primary)
-          || resp.dragged_by(egui::PointerButton::Secondary)
-        {
-          let d = resp.drag_delta();
-          world_view_input.drag = (d.x, d.y);
-        }
-        if resp.dragged_by(egui::PointerButton::Middle) {
-          let d = resp.drag_delta();
-          world_view_input.middle_drag = (d.x, d.y);
-        }
-        if resp.hovered() {
-          world_view_input.scroll = ui.input(|i| i.smooth_scroll_delta.y);
-        }
-        // Pointer position over the image, in world-target physical pixels
-        // (image-local, top-left origin) — drives the hovered-triangle pick.
-        if let Some(p) = resp.hover_pos() {
-          let ppp = ui.ctx().pixels_per_point();
-          let local = (p - rect.min) * ppp;
-          world_view_input.hover_pos = Some((local.x, local.y));
-        }
-
-        // Paint the queued overlays. `screen_pos` is in world-target physical pixels (Y-down,
-        // already flipped by `getScreenspacePosFor*`); map it into the image
-        // rect. Exact glyph centering is approximate — no shared font metrics.
-        let (tw, th) = self.world_view_px;
-        let sx = rect.width() / tw.max(1) as f32;
-        let sy = rect.height() / th.max(1) as f32;
-        let painter = ui.painter_at(rect);
-        for ov in &self.world.text_overlays {
-          let pos = rect.min + egui::vec2(ov.screen_pos.x * sx, ov.screen_pos.y * sy);
-          painter.text(
-            pos,
-            egui::Align2::CENTER_CENTER,
-            ov.text.as_str(),
-            egui::FontId::proportional(13.0),
-            egui::Color32::WHITE,
-          );
-        }
-      });
-    self.world_view_input = world_view_input;
-
-    // --- globals inspector --------------- -------------------------
-    if let Some(ctx) = ctx.as_ref() {
-      egui::Window::new("globals").show(&egui_ctx, |ui| {
-        egui::ScrollArea::vertical()
-          .auto_shrink([false, true])
-          .show(ui, |ui| {
-            if let Some(sm) = get_state_manager(ctx) {
-              fs.inspector.render(ui, ctx, "g_stateManager", &sm, true);
-            }
-            if let Some(main) = get_main(ctx) {
-              fs.inspector.render(ui, ctx, "g_main", &main, true);
-            }
-            if let Some(mc) = get_memory_card(ctx) {
-              fs.inspector.render(ui, ctx, "gp_MemoryCard", &mc, true);
-            }
-            if let Some(tp) = get_tweak_player(ctx) {
-              fs.inspector.render(ui, ctx, "gp_TweakPlayer", &tp, true);
-            }
-          });
-      });
-
-      // --- Objects window + per-editor-ID watch windows --------------
-      render_objects_window(
-        &egui_ctx,
-        ctx,
-        &*fs.inspector,
-        fs.objects,
-        &mut *fs.editor_ids_to_watch,
-        &mut *fs.show_active_in_table_only,
-        &mut *fs.table_hovered_uid,
-        &mut *fs.object_filter,
-        &mut *fs.unknown_vtables,
-      );
-
-      if *fs.show_patterned_window {
-        render_patterned_window(&egui_ctx, ctx, fs.objects, &mut *fs.show_patterned_window);
-      }
-    }
-
-    // --- Raw Data View --------------------------------------------
-    if *fs.show_raw_data_view {
-      let mut open = true;
-      egui::Window::new("Raw view")
-        .open(&mut open)
-        .show(&egui_ctx, |ui| render_raw_data_view(ui, &fs.mem.data[..]));
-      if !open {
-        *fs.show_raw_data_view = false;
-      }
-    }
-
-    // --- Scripting: management window + the windows scripts built this frame ---
-    if fs.scripts.show_window {
-      let mut open = true;
-      egui::Window::new("Scripting")
-        .open(&mut open)
-        .show(&egui_ctx, |ui| {
-          ui.horizontal(|ui| {
-            if ui.button("Reload").clicked() {
-              menu_actions.push(MenuAction::ReloadScripts);
-            }
-            ui.label(format!("dir: {}", fs.scripts.dir_display()));
-          });
-          if let Some(err) = fs.scripts.scan_error.as_ref() {
-            ui.colored_label(egui::Color32::RED, err);
-          }
-          if fs.scripts.entries.is_empty() {
-            ui.label("No .rhai scripts found.");
-          }
-          let mut enabled_changed = false;
-          for script in fs.scripts.entries.iter_mut() {
-            ui.separator();
-            if ui
-              .checkbox(&mut script.enabled, &script.name)
-              .on_hover_text(script.path.display().to_string())
-              .changed()
-            {
-              enabled_changed = true;
-            }
-            if let Err(err) = &script.compiled {
-              ui.colored_label(egui::Color32::RED, format!("compile error: {err}"));
-            }
-            if let Some(err) = &script.runtime_error {
-              ui.colored_label(
-                egui::Color32::from_rgb(0xFF, 0x99, 0x00),
-                format!("runtime error: {err}"),
-              );
-            }
-          }
-          if enabled_changed {
-            fs.scripts.persist_enabled();
-          }
-        });
-      if !open {
-        fs.scripts.show_window = false;
-      }
-    }
-
-    if let Some(ctx) = ctx.as_ref() {
-      for (i, sw) in fs.script_windows.iter().enumerate() {
-        let mut window = egui::Window::new(&sw.title)
-          .id(egui::Id::new(("script_window", i, sw.title.as_str())))
-          .title_bar(sw.title_bar);
-        if let Some(anchor) = sw.anchor {
-          window = window.anchor(
-            to_align2(anchor),
-            egui::vec2(anchor.offset.0, anchor.offset.1),
-          );
-        }
-        window.show(&egui_ctx, |ui| {
-          egui::ScrollArea::vertical()
-            .auto_shrink([false, true])
-            .show(ui, |ui| {
-              for row in &sw.rows {
-                match row {
-                  CustomInspectorRow::Instance { label, instance } => {
-                    fs.inspector.render(ui, ctx, label, instance, true);
-                  }
-                  CustomInspectorRow::Text(text) => {
-                    ui.label(text);
-                  }
-                }
-              }
-            });
-        });
-      }
-    }
-
-    // --- WorldStatus / PlayerStatus overlays, only while the memory parse is live.
-    if let Some(ctx) = ctx.as_ref() {
-      egui::Area::new(egui::Id::new("world-status-host"))
-        .fixed_pos(egui::pos2(0.0, 24.0))
-        .show(&egui_ctx, |ui| {
-          self
-            .world
-            .render_status_windows(ctx, ui, fs.inspector.exact_values);
-        });
-    }
-
-    // Ephemeral notifications, on top of everything else.
-    fs.toasts.ui(&egui_ctx);
-
-    let mut full_output = self.egui_ctx.end_pass();
+    // Must be `run_ui`: `begin_pass`/`end_pass` skip egui's plugin pass hooks,
+    // which leaves label text selection stuck in drag mode after a click.
+    let mut full_output = egui_ctx.run_ui(raw_input, |_| {
+      self.build_ui(&egui_ctx, world_texture, fs, &mut ui_results)
+    });
+    let UiResults {
+      menu_actions,
+      frame_limit: new_frame_limit,
+      world_view_size_pts,
+      world_view_input,
+    } = ui_results;
+    self.world_view_input = world_view_input.unwrap_or_default();
 
     self
       .egui_state
@@ -763,6 +410,388 @@ impl AppWindow {
       ui_state::save(&self.egui_ctx, &self.window);
       self.last_ui_save = Instant::now();
     }
+  }
+
+  /// Declares every egui widget for one pass. egui may run this twice in a frame
+  /// to settle layout.
+  fn build_ui(
+    &mut self,
+    egui_ctx: &egui::Context,
+    world_texture: egui::TextureId,
+    fs: &mut FrameState,
+    results: &mut UiResults,
+  ) {
+    let defs_loaded = *fs.defs_loaded;
+    let ctx = if defs_loaded {
+      Some(Ctx::new(&*fs.structs, &*fs.mem, fs.version))
+    } else {
+      None
+    };
+
+    // --- menu bar --------------------------------------------------------------
+    //
+    // egui 0.36 has no context-level `TopBottomPanel`, so the bar is
+    // a top-anchored `Area` + `Frame::menu`. The render-config menus live on
+    // `WorldRenderer::render_menu`; Attach + Tools are here.
+    if defs_loaded {
+      egui::Area::new(egui::Id::new("menu_bar"))
+        .fixed_pos(egui::pos2(0.0, 0.0))
+        .show(egui_ctx, |ui| {
+          egui::Frame::menu(ui.style()).show(ui, |ui| {
+            egui::MenuBar::new().ui(ui, |ui| {
+              // Attach.
+              let attached = fs.dolphin.get_attached_pid();
+              let attach_title = if attached > 0 {
+                format!("Attached ({attached})")
+              } else {
+                "Detatched".to_string()
+              };
+              ui.menu_button(attach_title, |ui| {
+                ui.menu_button("Attach", |ui| {
+                  if ui.button("Refresh").clicked() {
+                    results.menu_actions.push(MenuAction::RefreshPids);
+                  }
+                  ui.separator();
+                  for pid in fs.pids.iter() {
+                    if ui.button(format!("{pid}")).clicked() {
+                      results.menu_actions.push(MenuAction::Attach(pid.as_u32()));
+                    }
+                  }
+                });
+                if ui
+                  .add_enabled(attached != 0, egui::Button::new("Detatch"))
+                  .clicked()
+                {
+                  results.menu_actions.push(MenuAction::Detach);
+                }
+                if ui.button("Load from file").clicked() {
+                  results.menu_actions.push(MenuAction::LoadFromFile);
+                }
+              });
+
+              let version_title = match (*fs.version_override, fs.detected_version) {
+                (Some(v), _) => format!("{} (override)", v.id()),
+                (None, Some(v)) => v.id().to_string(),
+                (None, None) => format!("{}?", fs.version.id()),
+              };
+              ui.menu_button(version_title, |ui| {
+                let auto = match fs.detected_version {
+                  Some(v) => format!("Auto: {v}"),
+                  None => format!("Auto: not detected, using {}", fs.version),
+                };
+                ui.radio_value(fs.version_override, None, auto);
+                ui.separator();
+                for v in GameVersion::ALL {
+                  let label = if v.is_supported(Path::new(DEFS_DIR)) {
+                    v.to_string()
+                  } else {
+                    format!("{v} - no layouts")
+                  };
+                  ui.radio_value(fs.version_override, Some(v), label);
+                }
+              });
+
+              // Culling / Camera / Triggers / Actors.
+              self.world.render_menu(ui);
+
+              // Tools.
+              ui.menu_button("Tools", |ui| {
+                if ui.button("Reload Definitions").clicked() {
+                  results.menu_actions.push(MenuAction::ReloadDefs);
+                }
+                ui.checkbox(fs.show_raw_data_view, "Raw Data View");
+                ui.checkbox(fs.show_patterned_window, "Patterned AI States");
+                ui.checkbox(
+                  &mut fs.inspector.exact_values,
+                  "Show exact floating point values",
+                );
+                ui.checkbox(
+                  &mut self.world.tri_picker_enabled,
+                  "Collision triangle picker",
+                );
+                ui.checkbox(
+                  &mut self.world.reposition_failsafe_enabled,
+                  "Collision reposition failsafe",
+                );
+                ui.checkbox(
+                  &mut self.world.position_trail_enabled,
+                  "Position trail (30s)",
+                );
+                ui.menu_button("Loading status", |ui| {
+                  let display = &mut self.world.resource_name_display;
+                  ui.radio_value(display, ResourceNameDisplay::Disabled, "Disabled");
+                  ui.radio_value(display, ResourceNameDisplay::Hash, "Hash");
+                  ui.radio_value(display, ResourceNameDisplay::Path, "Path");
+                });
+                ui.menu_button("Frame limit", |ui| {
+                  for limit in FrameLimit::ALL {
+                    ui.radio_value(&mut results.frame_limit, limit, limit.label());
+                  }
+                });
+                ui.separator();
+                ui.checkbox(&mut fs.scripts.show_window, "Scripting");
+                if ui.button("Reload Scripts").clicked() {
+                  results.menu_actions.push(MenuAction::ReloadScripts);
+                }
+              });
+
+              // FPS counter, pinned to the end of the toolbar.
+              ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                ui.label(format!("{} FPS", self.fps_display));
+              });
+            });
+          });
+        });
+
+      // "Camera Controls" window
+      if self.world.show_exact_camera_controls {
+        let mut open = true;
+        egui::Window::new("Camera Controls")
+          .resizable(false)
+          .open(&mut open)
+          .show(egui_ctx, |ui| self.world.render_camera_controls(ui));
+        if !open {
+          self.world.show_exact_camera_controls = false;
+        }
+      }
+    }
+
+    if self.world.show_camera_hints {
+      let mut open = true;
+      egui::Window::new("Camera Hints")
+        .default_width(420.0)
+        .open(&mut open)
+        .show(egui_ctx, |ui| self.world.render_camera_hints(ui, fs.toasts));
+      if !open {
+        self.world.show_camera_hints = false;
+      }
+    }
+
+    // --- NOT LOADED error panel -------------------------------------
+    //
+    // Only shown while defs are missing — it's a blocking error with a Reload
+    // action. The former loaded-state "Prime Watch" window was pure noise; the
+    // "Loaded N structs" confirmation is a toast now (`App::new` / `ReloadDefs`).
+    if !defs_loaded {
+      egui::Window::new("NOT LOADED")
+        .resizable(false)
+        .collapsible(false)
+        .show(egui_ctx, |ui| {
+          ui.label("Script definitions are not currently loaded.");
+          ui.label("These are required to function.");
+          ui.label("Current error:");
+          ui.label(fs.status_text.as_str());
+          if ui.button("Reload").clicked() {
+            results.menu_actions.push(MenuAction::ReloadDefs);
+          }
+        });
+    }
+
+    // --- the offscreen 3D target + screen-space text overlays ---------------
+    //
+    // Drawn as a full-window background: an `Area` in egui's background layer
+    // pinned to the screen rect, so every `Window`/`Area` floats above it and the
+    // camera look/zoom drag is picked up on any part of the view not covered by
+    // another window (no more fighting a monitored-object window for the pointer).
+    let mut world_view_input = WorldViewInput::default();
+    let screen_rect = egui_ctx.content_rect();
+    egui::Area::new(egui::Id::new("world-background"))
+      .order(egui::Order::Background)
+      .fixed_pos(screen_rect.min)
+      .show(egui_ctx, |ui| {
+        ui.set_min_size(screen_rect.size());
+        let avail = screen_rect.size();
+        results.world_view_size_pts = Some(avail);
+        // Sense drag/scroll on the image itself — this is the camera look/zoom
+        // input (see `WorldViewInput`), consumed next frame by `InputState::plan`.
+        // Primary drag orbits/looks; middle drag pans the detached camera.
+        let resp = ui.add(
+          egui::Image::new(egui::load::SizedTexture::new(world_texture, avail))
+            .sense(egui::Sense::click_and_drag()),
+        );
+        let rect = resp.rect;
+        if resp.dragged_by(egui::PointerButton::Primary)
+          || resp.dragged_by(egui::PointerButton::Secondary)
+        {
+          let d = resp.drag_delta();
+          world_view_input.drag = (d.x, d.y);
+        }
+        if resp.dragged_by(egui::PointerButton::Middle) {
+          let d = resp.drag_delta();
+          world_view_input.middle_drag = (d.x, d.y);
+        }
+        if resp.hovered() {
+          world_view_input.scroll = ui.input(|i| i.smooth_scroll_delta.y);
+        }
+        // Pointer position over the image, in world-target physical pixels
+        // (image-local, top-left origin) — drives the hovered-triangle pick.
+        if let Some(p) = resp.hover_pos() {
+          let ppp = ui.ctx().pixels_per_point();
+          let local = (p - rect.min) * ppp;
+          world_view_input.hover_pos = Some((local.x, local.y));
+        }
+
+        // Paint the queued overlays. `screen_pos` is in world-target physical pixels (Y-down,
+        // already flipped by `getScreenspacePosFor*`); map it into the image
+        // rect. Exact glyph centering is approximate — no shared font metrics.
+        let (tw, th) = self.world_view_px;
+        let sx = rect.width() / tw.max(1) as f32;
+        let sy = rect.height() / th.max(1) as f32;
+        let painter = ui.painter_at(rect);
+        for ov in &self.world.text_overlays {
+          let pos = rect.min + egui::vec2(ov.screen_pos.x * sx, ov.screen_pos.y * sy);
+          painter.text(
+            pos,
+            egui::Align2::CENTER_CENTER,
+            ov.text.as_str(),
+            egui::FontId::proportional(13.0),
+            egui::Color32::WHITE,
+          );
+        }
+      });
+    // A repeated pass sees no input events, so only the first has the real deltas.
+    results.world_view_input.get_or_insert(world_view_input);
+
+    // --- globals inspector --------------- -------------------------
+    if let Some(ctx) = ctx.as_ref() {
+      egui::Window::new("globals").show(egui_ctx, |ui| {
+        egui::ScrollArea::vertical()
+          .auto_shrink([false, true])
+          .show(ui, |ui| {
+            if let Some(sm) = get_state_manager(ctx) {
+              fs.inspector.render(ui, ctx, "g_stateManager", &sm, true);
+            }
+            if let Some(main) = get_main(ctx) {
+              fs.inspector.render(ui, ctx, "g_main", &main, true);
+            }
+            if let Some(mc) = get_memory_card(ctx) {
+              fs.inspector.render(ui, ctx, "gp_MemoryCard", &mc, true);
+            }
+            if let Some(tp) = get_tweak_player(ctx) {
+              fs.inspector.render(ui, ctx, "gp_TweakPlayer", &tp, true);
+            }
+          });
+      });
+
+      // --- Objects window + per-editor-ID watch windows --------------
+      render_objects_window(
+        egui_ctx,
+        ctx,
+        &*fs.inspector,
+        fs.objects,
+        &mut *fs.editor_ids_to_watch,
+        &mut *fs.show_active_in_table_only,
+        &mut *fs.table_hovered_uid,
+        &mut *fs.object_filter,
+        &mut *fs.unknown_vtables,
+      );
+
+      if *fs.show_patterned_window {
+        render_patterned_window(egui_ctx, ctx, fs.objects, &mut *fs.show_patterned_window);
+      }
+    }
+
+    // --- Raw Data View --------------------------------------------
+    if *fs.show_raw_data_view {
+      let mut open = true;
+      egui::Window::new("Raw view")
+        .open(&mut open)
+        .show(egui_ctx, |ui| render_raw_data_view(ui, &fs.mem.data[..]));
+      if !open {
+        *fs.show_raw_data_view = false;
+      }
+    }
+
+    // --- Scripting: management window + the windows scripts built this frame ---
+    if fs.scripts.show_window {
+      let mut open = true;
+      egui::Window::new("Scripting")
+        .open(&mut open)
+        .show(egui_ctx, |ui| {
+          ui.horizontal(|ui| {
+            if ui.button("Reload").clicked() {
+              results.menu_actions.push(MenuAction::ReloadScripts);
+            }
+            ui.label(format!("dir: {}", fs.scripts.dir_display()));
+          });
+          if let Some(err) = fs.scripts.scan_error.as_ref() {
+            ui.colored_label(egui::Color32::RED, err);
+          }
+          if fs.scripts.entries.is_empty() {
+            ui.label("No .rhai scripts found.");
+          }
+          let mut enabled_changed = false;
+          for script in fs.scripts.entries.iter_mut() {
+            ui.separator();
+            if ui
+              .checkbox(&mut script.enabled, &script.name)
+              .on_hover_text(script.path.display().to_string())
+              .changed()
+            {
+              enabled_changed = true;
+            }
+            if let Err(err) = &script.compiled {
+              ui.colored_label(egui::Color32::RED, format!("compile error: {err}"));
+            }
+            if let Some(err) = &script.runtime_error {
+              ui.colored_label(
+                egui::Color32::from_rgb(0xFF, 0x99, 0x00),
+                format!("runtime error: {err}"),
+              );
+            }
+          }
+          if enabled_changed {
+            fs.scripts.persist_enabled();
+          }
+        });
+      if !open {
+        fs.scripts.show_window = false;
+      }
+    }
+
+    if let Some(ctx) = ctx.as_ref() {
+      for (i, sw) in fs.script_windows.iter().enumerate() {
+        let mut window = egui::Window::new(&sw.title)
+          .id(egui::Id::new(("script_window", i, sw.title.as_str())))
+          .title_bar(sw.title_bar);
+        if let Some(anchor) = sw.anchor {
+          window = window.anchor(
+            to_align2(anchor),
+            egui::vec2(anchor.offset.0, anchor.offset.1),
+          );
+        }
+        window.show(egui_ctx, |ui| {
+          egui::ScrollArea::vertical()
+            .auto_shrink([false, true])
+            .show(ui, |ui| {
+              for row in &sw.rows {
+                match row {
+                  CustomInspectorRow::Instance { label, instance } => {
+                    fs.inspector.render(ui, ctx, label, instance, true);
+                  }
+                  CustomInspectorRow::Text(text) => {
+                    ui.label(text);
+                  }
+                }
+              }
+            });
+        });
+      }
+    }
+
+    // --- WorldStatus / PlayerStatus overlays, only while the memory parse is live.
+    if let Some(ctx) = ctx.as_ref() {
+      egui::Area::new(egui::Id::new("world-status-host"))
+        .fixed_pos(egui::pos2(0.0, 24.0))
+        .show(egui_ctx, |ui| {
+          self
+            .world
+            .render_status_windows(ctx, ui, fs.inspector.exact_values);
+        });
+    }
+
+    // Ephemeral notifications, on top of everything else.
+    fs.toasts.ui(egui_ctx);
   }
 }
 

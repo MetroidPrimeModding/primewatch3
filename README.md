@@ -78,6 +78,9 @@ Start Dolphin, load Metroid Prime, and Prime Watch will attach on its own.
 
 ## Version History
 
+### 1.5.5
+- Fix for the text selection bug
+
 ### 1.5.4
 - Position trail (30 seconds)
 - Prototype predictive camera
