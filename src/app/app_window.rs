@@ -24,10 +24,11 @@ use super::raw_data_view::render_raw_data_view;
 use super::scripting::{AnchorAlign, CustomInspectorRow, WindowAnchor};
 use super::{DEFS_DIR, FrameState};
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub(super) enum FrameLimit {
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default, serde::Serialize, serde::Deserialize)]
+pub(crate) enum FrameLimit {
   Fps15,
   Fps30,
+  #[default]
   Fps60,
   Fps120,
   Vsync,
@@ -90,7 +91,7 @@ pub(super) struct AppWindow {
   queue: wgpu::Queue,
   config: wgpu::SurfaceConfiguration,
   present_modes: Vec<wgpu::PresentMode>,
-  frame_limit: FrameLimit,
+  pub(super) frame_limit: FrameLimit,
   next_frame: Instant,
   pub(super) egui_ctx: egui::Context,
   pub(super) egui_state: egui_winit::State,
@@ -107,10 +108,10 @@ pub(super) struct AppWindow {
   /// Last frame's drag/scroll over the "World" image — fed to [`super::input::InputState::plan`]
   /// this frame (same one-frame lag as `world_view_px`).
   pub(super) world_view_input: WorldViewInput,
-  /// Last time the egui UI layout was flushed to disk (see [`crate::ui_state`]).
-  /// Re-saved at most once per [`ui_state::AUTOSAVE_INTERVAL`] from `render`,
-  /// plus a final save in `App::exiting`.
-  last_ui_save: Instant,
+  /// Last time the UI state was flushed to disk (see [`crate::ui_state`]).
+  /// Re-saved at most once per [`ui_state::AUTOSAVE_INTERVAL`] from
+  /// `App::redraw`, plus a final save in `App::exiting`.
+  pub(super) last_ui_save: Instant,
   /// FPS counter shown at the end of the toolbar. `fps_window_start` /
   /// `fps_window_frames` accumulate over the current one-second window;
   /// `fps_display` is the last computed value (rounded to whole fps).
@@ -122,7 +123,7 @@ pub(super) struct AppWindow {
 impl AppWindow {
   pub(super) fn new(event_loop: &ActiveEventLoop) -> Result<Self, Box<dyn Error>> {
     // Recreate the window at its last saved size/position (if any) *before*
-    // `ui_state::load` reinstalls the egui layout below — egui's window/area
+    // `App::resumed` reinstalls the egui layout via `ui_state::load` — egui's window/area
     // positions are only meaningful relative to the viewport they were saved
     // against, so mismatching them here is what causes saved layouts to look
     // like they "moved" (egui clamps them back inside a smaller viewport).
@@ -157,7 +158,7 @@ impl AppWindow {
       .get_default_config(&adapter, size.width.max(1), size.height.max(1))
       .ok_or("surface is not supported by the adapter")?;
     let caps = surface.get_capabilities(&adapter);
-    let frame_limit = FrameLimit::Fps60;
+    let frame_limit = FrameLimit::default();
     config.present_mode = pick_present_mode(&caps.present_modes, frame_limit);
     if let Some(srgb) = caps.formats.iter().copied().find(|f| f.is_srgb()) {
       config.format = srgb;
@@ -168,8 +169,6 @@ impl AppWindow {
     egui_ctx.add_font_provider(Arc::new(
       egui_system_font_provider::SystemFontProvider::new(),
     ));
-    // Restore window positions/sizes and collapsed/scroll state from the last run.
-    ui_state::load(&egui_ctx);
     let egui_state = egui_winit::State::new(
       egui_ctx.clone(),
       egui::ViewportId::ROOT,
@@ -209,7 +208,7 @@ impl AppWindow {
     })
   }
 
-  fn set_frame_limit(&mut self, limit: FrameLimit) {
+  pub(super) fn set_frame_limit(&mut self, limit: FrameLimit) {
     self.frame_limit = limit;
     self.config.present_mode = pick_present_mode(&self.present_modes, limit);
     self.surface.configure(&self.device, &self.config);
@@ -405,13 +404,6 @@ impl AppWindow {
       let h = (sz.y * ppp).round().max(1.0) as u32;
       self.world_view_px = (w, h);
       let _recreated = self.world.resize(&self.device, (w, h));
-    }
-
-    // Flush the UI layout to disk periodically so a crash doesn't lose it (the
-    // authoritative save is in `App::exiting`).
-    if self.last_ui_save.elapsed() >= ui_state::AUTOSAVE_INTERVAL {
-      ui_state::save(&self.egui_ctx, &self.window);
-      self.last_ui_save = Instant::now();
     }
   }
 

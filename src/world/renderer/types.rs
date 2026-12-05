@@ -3,17 +3,19 @@
 //! render-config toggle structs, and the screen-space text overlay.
 
 use glam::{Vec2, Vec3};
+use serde::{Deserialize, Serialize};
 
+use crate::mem::resource_names::ResourceNameDisplay;
 use crate::world::collision_mesh::CMaterialList;
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
 pub enum CullType {
   Back,
   Front,
   None,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
 pub enum CameraMode {
   FollowPlayer,
   Predictive,
@@ -21,7 +23,7 @@ pub enum CameraMode {
   GameCam,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
 pub enum OrbitPlayerCameraOrigin {
   Top,
   Center,
@@ -77,7 +79,8 @@ pub struct PlayerGhost {
   pub is_morphed: bool,
 }
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
+#[serde(default)]
 pub struct TriggerRenderConfig {
   pub detect_player: bool,
   pub detect_ai: bool,
@@ -116,7 +119,8 @@ impl Default for TriggerRenderConfig {
   }
 }
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
+#[serde(default)]
 pub struct ActorRenderConfig {
   pub render_projectiles: bool,
   pub render_ai: bool,
@@ -150,7 +154,8 @@ impl Default for ActorRenderConfig {
 /// bayer dissolve inside a cone with its apex at the camera and its axis on the
 /// player, ending in a rounded hemisphere cap rather than a flat disc. Tuned
 /// from the Culling menu, marshalled into `WorldUniforms::clip_params`.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
+#[serde(default)]
 pub struct PlayerClipConfig {
   pub enabled: bool,
   /// Cone radius at the hemisphere cap, in world units.
@@ -176,7 +181,8 @@ impl Default for PlayerClipConfig {
   }
 }
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
+#[serde(default)]
 pub struct ShadowConfig {
   pub enabled: bool,
   /// How much direct light the shadow blocks: `0.0` = no darkening, `1.0` =
@@ -212,6 +218,55 @@ impl Default for ShadowConfig {
       independent_angle: true,
       azimuth: 0.0,
       elevation: std::f32::consts::FRAC_PI_2,
+    }
+  }
+}
+
+/// The user-tunable slice of [`super::WorldRenderer`] that's persisted across
+/// runs (see [`crate::ui_state`]). `Default` is the fresh-install state.
+#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
+#[serde(default)]
+pub struct WorldSettings {
+  pub culling: CullType,
+  pub player_clip: PlayerClipConfig,
+  pub light_azimuth: f32,
+  pub light_elevation: f32,
+  pub shadow: ShadowConfig,
+  pub camera_mode: CameraMode,
+  pub orbit_player_camera_origin: OrbitPlayerCameraOrigin,
+  pub manual_camera_speed: f32,
+  pub show_exact_camera_controls: bool,
+  pub show_camera_hints: bool,
+  pub cam_line_length: f32,
+  pub triggers: TriggerRenderConfig,
+  pub actors: ActorRenderConfig,
+  pub tri_picker_enabled: bool,
+  pub reposition_failsafe_enabled: bool,
+  pub position_trail_enabled: bool,
+  pub resource_name_display: ResourceNameDisplay,
+}
+
+impl Default for WorldSettings {
+  fn default() -> Self {
+    Self {
+      culling: CullType::Back,
+      player_clip: PlayerClipConfig::default(),
+      // Matches the pre-refactor fixed `light_dir` of `(0.1, 0.2, 0.9)`.
+      light_azimuth: 1.1071487,
+      light_elevation: 1.3272751,
+      shadow: ShadowConfig::default(),
+      camera_mode: CameraMode::FollowPlayer,
+      orbit_player_camera_origin: OrbitPlayerCameraOrigin::Center,
+      manual_camera_speed: 1.0,
+      show_exact_camera_controls: false,
+      show_camera_hints: false,
+      cam_line_length: 10.0,
+      triggers: TriggerRenderConfig::default(),
+      actors: ActorRenderConfig::default(),
+      tri_picker_enabled: false,
+      reposition_failsafe_enabled: false,
+      position_trail_enabled: true,
+      resource_name_display: ResourceNameDisplay::default(),
     }
   }
 }

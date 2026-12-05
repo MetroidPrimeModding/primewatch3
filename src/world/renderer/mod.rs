@@ -51,6 +51,7 @@ pub use camera::quat_from_euler;
 pub use types::{
   ActorRenderConfig, CameraMode, CullType, GameCamera, HoveredTri, OrbitPlayerCameraOrigin,
   PlayerClipConfig, PlayerGhost, ShadowConfig, TextOverlay, TriggerRenderConfig, WorldInput,
+  WorldSettings,
 };
 
 mod camera_hints;
@@ -258,6 +259,7 @@ impl WorldRenderer {
     let size = gpu::clamp_size(size);
     let (color, depth) = gpu::create_targets(device, size);
     let pipelines = WorldPipelines::new(device, WORLD_COLOR_FORMAT, WORLD_DEPTH_FORMAT);
+    let settings = WorldSettings::default();
     Self {
       aspect: 0.0,
       fov: 45.0f32.to_radians(),
@@ -268,25 +270,24 @@ impl WorldRenderer {
       distance: 10.0,
       up: Vec3::new(0.0, 0.0, 1.0),
       manual_camera_pos: Vec3::ZERO,
-      // Matches the pre-refactor fixed `light_dir` of `(0.1, 0.2, 0.9)`.
-      light_azimuth: 1.1071487,
-      light_elevation: 1.3272751,
-      cam_line_length: 10.0,
-      culling: CullType::Back,
-      camera_mode: CameraMode::FollowPlayer,
-      prev_camera_mode: CameraMode::FollowPlayer,
+      light_azimuth: settings.light_azimuth,
+      light_elevation: settings.light_elevation,
+      cam_line_length: settings.cam_line_length,
+      culling: settings.culling,
+      camera_mode: settings.camera_mode,
+      prev_camera_mode: settings.camera_mode,
       predictive_cam: predictive::PredictiveCamera::default(),
       camera_hints: camera_hints::CameraHints::default(),
-      show_camera_hints: false,
+      show_camera_hints: settings.show_camera_hints,
       igt: None,
       last_update_time: None,
-      orbit_player_camera_origin: OrbitPlayerCameraOrigin::Center,
-      trigger_render_config: TriggerRenderConfig::default(),
-      actor_render_config: ActorRenderConfig::default(),
-      player_clip_config: PlayerClipConfig::default(),
-      shadow_config: ShadowConfig::default(),
-      manual_camera_speed: 1.0,
-      show_exact_camera_controls: false,
+      orbit_player_camera_origin: settings.orbit_player_camera_origin,
+      trigger_render_config: settings.triggers,
+      actor_render_config: settings.actors,
+      player_clip_config: settings.player_clip,
+      shadow_config: settings.shadow,
+      manual_camera_speed: settings.manual_camera_speed,
+      show_exact_camera_controls: settings.show_exact_camera_controls,
       cam_projection: Mat4::IDENTITY,
       cam_view: Mat4::IDENTITY,
       cam_eye: Vec3::ZERO,
@@ -294,10 +295,10 @@ impl WorldRenderer {
       game_cam: GameCamera::default(),
       text_overlays: Vec::new(),
       hovered_tri: None,
-      tri_picker_enabled: false,
-      resource_name_display: ResourceNameDisplay::default(),
+      tri_picker_enabled: settings.tri_picker_enabled,
+      resource_name_display: settings.resource_name_display,
       morphball_failsafe: None,
-      reposition_failsafe_enabled: false,
+      reposition_failsafe_enabled: settings.reposition_failsafe_enabled,
       reposition_failsafe: None,
       reposition_failsafe_morph: None,
       player: PlayerGhost::default(),
@@ -306,7 +307,7 @@ impl WorldRenderer {
       last_non_colliding: PlayerGhost::default(),
       player_diverged_frames: 0,
       player_look_vec: Vec3::ZERO,
-      position_trail_enabled: true,
+      position_trail_enabled: settings.position_trail_enabled,
       position_trail: trail::PositionTrail::default(),
       size,
       color,
@@ -331,6 +332,50 @@ impl WorldRenderer {
       obb_hulls_seen: HashSet::new(),
       resource_names: ResourceNames::load_or_empty(),
     }
+  }
+
+  pub fn settings(&self) -> WorldSettings {
+    WorldSettings {
+      culling: self.culling,
+      player_clip: self.player_clip_config,
+      light_azimuth: self.light_azimuth,
+      light_elevation: self.light_elevation,
+      shadow: self.shadow_config,
+      camera_mode: self.camera_mode,
+      orbit_player_camera_origin: self.orbit_player_camera_origin,
+      manual_camera_speed: self.manual_camera_speed,
+      show_exact_camera_controls: self.show_exact_camera_controls,
+      show_camera_hints: self.show_camera_hints,
+      cam_line_length: self.cam_line_length,
+      triggers: self.trigger_render_config,
+      actors: self.actor_render_config,
+      tri_picker_enabled: self.tri_picker_enabled,
+      reposition_failsafe_enabled: self.reposition_failsafe_enabled,
+      position_trail_enabled: self.position_trail_enabled,
+      resource_name_display: self.resource_name_display,
+    }
+  }
+
+  pub fn apply_settings(&mut self, s: &WorldSettings) {
+    self.culling = s.culling;
+    self.player_clip_config = s.player_clip;
+    self.light_azimuth = s.light_azimuth;
+    self.light_elevation = s.light_elevation;
+    self.shadow_config = s.shadow;
+    self.camera_mode = s.camera_mode;
+    // Not a menu-driven switch: don't let `update` treat it as one.
+    self.prev_camera_mode = s.camera_mode;
+    self.orbit_player_camera_origin = s.orbit_player_camera_origin;
+    self.manual_camera_speed = s.manual_camera_speed;
+    self.show_exact_camera_controls = s.show_exact_camera_controls;
+    self.show_camera_hints = s.show_camera_hints;
+    self.cam_line_length = s.cam_line_length;
+    self.trigger_render_config = s.triggers;
+    self.actor_render_config = s.actors;
+    self.tri_picker_enabled = s.tri_picker_enabled;
+    self.reposition_failsafe_enabled = s.reposition_failsafe_enabled;
+    self.position_trail_enabled = s.position_trail_enabled;
+    self.resource_name_display = s.resource_name_display;
   }
 
   /// Recreate the colour + depth targets if `size` changed. Returns `true` when

@@ -1,4 +1,5 @@
-//! Persist the egui UI layout, and the OS window's size/position, across runs.
+//! Persist the egui UI layout, the OS window's size/position, and the
+//! user-configurable [`Settings`] across runs.
 //!
 //! Raw egui (we don't use eframe) keeps window positions/sizes and per-widget
 //! state — `CollapsingHeader` open/closed, `ScrollArea` offsets — in
@@ -18,6 +19,8 @@ use std::path::PathBuf;
 use std::time::Duration;
 
 use winit::window::Window;
+
+use crate::app::settings::Settings;
 
 /// Minimum gap between the background saves `AppWindow::render` performs.
 /// Matches eframe's default auto-save cadence — cheap insurance against losing
@@ -41,10 +44,14 @@ pub struct WindowGeometry {
   pub size: (f64, f64),
 }
 
+/// Generic so `save` can serialize a borrowed `&Settings`; always loaded as
+/// `PersistedState<Settings>`.
 #[derive(serde::Serialize, serde::Deserialize)]
-struct PersistedState {
+struct PersistedState<S> {
   memory: egui::Memory,
   window: Option<WindowGeometry>,
+  #[serde(default)]
+  settings: S,
 }
 
 /// Read the saved window geometry, if any, without touching `ctx`. Call
@@ -54,31 +61,41 @@ struct PersistedState {
 /// `load` reports them once the same file is re-read.
 pub fn load_window_geometry() -> Option<WindowGeometry> {
   let text = std::fs::read_to_string(state_path()).ok()?;
-  ron::from_str::<PersistedState>(&text).ok()?.window
+  ron::from_str::<PersistedState<Settings>>(&text)
+    .ok()?
+    .window
 }
 
-/// Reinstall persisted UI state into `ctx`. Call once, right after the
-/// [`egui::Context`] is created and before the first frame. A missing file is
-/// normal (first run); a corrupt one is logged and ignored.
-pub fn load(ctx: &egui::Context) {
+/// Reinstall persisted UI state into `ctx` and return the saved settings. Call
+/// once, right after the [`egui::Context`] is created and before the first
+/// frame. A missing file is normal (first run); a corrupt one is logged and
+/// ignored. Either yields `None`.
+pub fn load(ctx: &egui::Context) -> Option<Settings> {
   let path = state_path();
   let text = match std::fs::read_to_string(&path) {
     Ok(t) => t,
-    Err(e) if e.kind() == std::io::ErrorKind::NotFound => return,
+    Err(e) if e.kind() == std::io::ErrorKind::NotFound => return None,
     Err(e) => {
       eprintln!("ui_state: could not read {}: {e}", path.display());
-      return;
+      return None;
     }
   };
-  match ron::from_str::<PersistedState>(&text) {
-    Ok(state) => ctx.memory_mut(|m| *m = state.memory),
-    Err(e) => eprintln!("ui_state: ignoring corrupt {}: {e}", path.display()),
+  match ron::from_str::<PersistedState<Settings>>(&text) {
+    Ok(state) => {
+      ctx.memory_mut(|m| *m = state.memory);
+      Some(state.settings)
+    }
+    Err(e) => {
+      eprintln!("ui_state: ignoring corrupt {}: {e}", path.display());
+      None
+    }
   }
 }
 
-/// Serialize the current UI state, plus `window`'s outer position/inner size,
-/// to disk. Call on shutdown (and periodically as a crash-insurance autosave).
-pub fn save(ctx: &egui::Context, window: &Window) {
+/// Serialize the current UI state, `window`'s outer position/inner size, and
+/// `settings` to disk. Call on shutdown (and periodically as a crash-insurance
+/// autosave).
+pub fn save(ctx: &egui::Context, window: &Window, settings: &Settings) {
   let memory = ctx.memory(|m| m.clone());
   let size = window.inner_size().to_logical(window.scale_factor());
   let position = window
@@ -88,6 +105,7 @@ pub fn save(ctx: &egui::Context, window: &Window) {
     .map(|p: winit::dpi::LogicalPosition<f64>| (p.x, p.y));
   let state = PersistedState {
     memory,
+    settings,
     window: Some(WindowGeometry {
       position,
       size: (size.width, size.height),
@@ -103,5 +121,40 @@ pub fn save(ctx: &egui::Context, window: &Window) {
   let path = state_path();
   if let Err(e) = std::fs::write(&path, &text) {
     eprintln!("ui_state: could not write {}: {e}", path.display());
+  }
+}
+
+#[cfg(test)]
+mod tests {
+  use super::*;
+
+  #[test]
+  fn settings_roundtrip_and_old_files_load() {
+    let mut settings = Settings::default();
+    let text = ron::to_string(&PersistedState {
+      memory: egui::Memory::default(),
+      window: None,
+      settings: &settings,
+    })
+    .unwrap();
+    ron::from_str::<PersistedState<Settings>>(&text).unwrap();
+
+    // A file from before settings were persisted (no `settings` field).
+    let old = ron::to_string(&PersistedState {
+      memory: egui::Memory::default(),
+      window: None,
+      settings: (),
+    })
+    .unwrap()
+    .replace(",settings:()", "");
+    assert!(!old.contains("settings"));
+    ron::from_str::<PersistedState<Settings>>(&old).unwrap();
+
+    // A partial `settings` (e.g. a field added since) keeps what's there.
+    settings = ron::from_str("(show_raw_data_view: true, world: (light_azimuth: 0.5))").unwrap();
+    let text = ron::to_string(&settings).unwrap();
+    assert!(text.contains("show_raw_data_view:true"));
+    assert!(text.contains("light_azimuth:0.5"));
+    assert!(text.contains("show_active_in_table_only:true"));
   }
 }

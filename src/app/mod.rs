@@ -14,6 +14,7 @@ mod objects_window;
 mod patterned_window;
 mod raw_data_view;
 mod scripting;
+pub(crate) mod settings;
 mod state_history;
 
 use std::collections::{BTreeMap, BTreeSet, HashSet};
@@ -416,6 +417,13 @@ impl App {
       script_windows: &script_windows,
     };
     window.render(&mut fs);
+
+    // Flush periodically so a crash doesn't lose UI state (the authoritative
+    // save is in `exiting`).
+    if window.last_ui_save.elapsed() >= ui_state::AUTOSAVE_INTERVAL {
+      window.last_ui_save = Instant::now();
+      self.save_ui_state();
+    }
   }
 
   /// Accumulate one `WindowEvent` into [`InputState`] (called after egui has had
@@ -450,7 +458,12 @@ impl ApplicationHandler for App {
       return;
     }
     match AppWindow::new(event_loop) {
-      Ok(window) => {
+      Ok(mut window) => {
+        // Restore window positions/sizes, collapsed/scroll state, and settings
+        // from the last run.
+        if let Some(settings) = ui_state::load(&window.egui_ctx) {
+          self.apply_settings(&mut window, &settings);
+        }
         window.window.request_redraw();
         self.window = Some(window);
       }
@@ -500,8 +513,6 @@ impl ApplicationHandler for App {
   }
 
   fn exiting(&mut self, _event_loop: &ActiveEventLoop) {
-    if let Some(window) = self.window.as_ref() {
-      ui_state::save(&window.egui_ctx, &window.window);
-    }
+    self.save_ui_state();
   }
 }
