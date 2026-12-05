@@ -50,8 +50,8 @@ use crate::world::ray_trace::{self, Ray, raycast_mesh};
 pub use camera::quat_from_euler;
 pub use types::{
   ActorRenderConfig, CameraMode, CullType, GameCamera, HoveredTri, OrbitPlayerCameraOrigin,
-  PlayerClipConfig, PlayerGhost, ShadowConfig, TextOverlay, TriggerRenderConfig, WorldInput,
-  WorldSettings,
+  PlayerClipConfig, PlayerGhost, ShadowConfig, TextOverlay, TriggerRenderConfig, VelocityDisplay,
+  WorldInput, WorldSettings,
 };
 
 mod camera_hints;
@@ -212,6 +212,7 @@ pub struct WorldRenderer {
   /// Tools menu.
   pub position_trail_enabled: bool,
   position_trail: trail::PositionTrail,
+  pub velocity_display: VelocityDisplay,
 
   // --- GPU state ---
   size: (u32, u32),
@@ -309,6 +310,7 @@ impl WorldRenderer {
       player_look_vec: Vec3::ZERO,
       position_trail_enabled: settings.position_trail_enabled,
       position_trail: trail::PositionTrail::default(),
+      velocity_display: settings.velocity_display,
       size,
       color,
       depth,
@@ -352,6 +354,7 @@ impl WorldRenderer {
       tri_picker_enabled: self.tri_picker_enabled,
       reposition_failsafe_enabled: self.reposition_failsafe_enabled,
       position_trail_enabled: self.position_trail_enabled,
+      velocity_display: self.velocity_display,
       resource_name_display: self.resource_name_display,
     }
   }
@@ -375,6 +378,7 @@ impl WorldRenderer {
     self.tri_picker_enabled = s.tri_picker_enabled;
     self.reposition_failsafe_enabled = s.reposition_failsafe_enabled;
     self.position_trail_enabled = s.position_trail_enabled;
+    self.velocity_display = s.velocity_display;
     self.resource_name_display = s.resource_name_display;
   }
 

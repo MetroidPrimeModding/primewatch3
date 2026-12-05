@@ -15,6 +15,7 @@ use crate::mem::game_version::GameVersion;
 use crate::mem::globals::{get_main, get_memory_card, get_state_manager, get_tweak_player};
 use crate::mem::resource_names::ResourceNameDisplay;
 use crate::ui_state;
+use crate::world::renderer::VelocityDisplay;
 
 use super::input::WorldViewInput;
 use super::menu_action::{MenuAction, apply_menu_action};
@@ -512,6 +513,11 @@ impl AppWindow {
                   &mut self.world.position_trail_enabled,
                   "Position trail (30s)",
                 );
+                ui.menu_button("Velocity vector", |ui| {
+                  let display = &mut self.world.velocity_display;
+                  ui.radio_value(display, VelocityDisplay::Line, "Line");
+                  ui.radio_value(display, VelocityDisplay::Components, "XYZ components");
+                });
                 ui.menu_button("Loading status", |ui| {
                   let display = &mut self.world.resource_name_display;
                   ui.radio_value(display, ResourceNameDisplay::Disabled, "Disabled");

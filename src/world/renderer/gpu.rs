@@ -6,7 +6,7 @@ use glam::{Mat3, Mat4, Vec3, Vec4};
 
 use crate::ctx::Ctx;
 use crate::gl::mesh::DynamicMesh;
-use crate::gl::shader::WorldUniforms;
+use crate::gl::shader::{LINE_WIDTH_PX, WorldUniforms, expand_lines};
 use crate::gl::{Vert, WORLD_COLOR_FORMAT, WORLD_DEPTH_FORMAT, shapes};
 use crate::mem::area_utils::get_areas;
 use crate::world::collision_mesh::{CollisionMesh, load_mesh};
@@ -207,15 +207,15 @@ impl WorldRenderer {
     self
       .opaque_tris
       .upload(device, queue, self.render_buff.tri_verts());
-    self
-      .opaque_lines
-      .upload(device, queue, self.render_buff.line_verts());
+    let mut line_quads = Vec::new();
+    expand_lines(self.render_buff.line_verts(), &mut line_quads);
+    self.opaque_lines.upload(device, queue, &line_quads);
     self
       .translucent_tris
       .upload(device, queue, self.translucent_render_buff.tri_verts());
-    self
-      .translucent_lines
-      .upload(device, queue, self.translucent_render_buff.line_verts());
+    line_quads.clear();
+    expand_lines(self.translucent_render_buff.line_verts(), &mut line_quads);
+    self.translucent_lines.upload(device, queue, &line_quads);
     self
       .player_tris
       .upload(device, queue, self.player_render_buff.tri_verts());
@@ -248,7 +248,12 @@ impl WorldRenderer {
       clip.player_fade,
       if clip.enabled { 1.0 } else { 0.0 },
     );
-    uniforms.clip_params2 = Vec4::new(clip.min_visibility, 0.0, 0.0, 0.0);
+    uniforms.clip_params2 = Vec4::new(
+      clip.min_visibility,
+      LINE_WIDTH_PX,
+      self.size.0 as f32,
+      self.size.1 as f32,
+    );
 
     let shadow = &self.shadow_config;
     // The shadow can be pointed straight down (or anywhere else) independent

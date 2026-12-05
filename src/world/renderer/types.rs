@@ -23,6 +23,15 @@ pub enum CameraMode {
   GameCam,
 }
 
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default, Serialize, Deserialize)]
+pub enum VelocityDisplay {
+  #[default]
+  Line,
+  /// The line plus its X/Y/Z components, the axis-aligned box they span, and
+  /// the horizontal (XY) diagonal.
+  Components,
+}
+
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
 pub enum OrbitPlayerCameraOrigin {
   Top,
@@ -243,6 +252,7 @@ pub struct WorldSettings {
   pub tri_picker_enabled: bool,
   pub reposition_failsafe_enabled: bool,
   pub position_trail_enabled: bool,
+  pub velocity_display: VelocityDisplay,
   pub resource_name_display: ResourceNameDisplay,
 }
 
@@ -266,6 +276,7 @@ impl Default for WorldSettings {
       tri_picker_enabled: false,
       reposition_failsafe_enabled: false,
       position_trail_enabled: true,
+      velocity_display: VelocityDisplay::default(),
       resource_name_display: ResourceNameDisplay::default(),
     }
   }

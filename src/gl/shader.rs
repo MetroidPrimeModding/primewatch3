@@ -28,9 +28,10 @@ pub struct WorldUniforms {
   /// radius cutoff, `w` = feature enabled (`1.0` / `0.0`). Driven by the
   /// Culling menu.
   pub clip_params: Vec4,
-  /// More `fs_mesh` cutout tuning: `x` = minimum visibility (`keep` floor, so
-  /// dissolved geometry never drops below this fraction), `yzw` reserved.
-  /// Driven by the Culling menu.
+  /// `x` = `fs_mesh` cutout minimum visibility (`keep` floor, so dissolved
+  /// geometry never drops below this fraction; driven by the Culling menu).
+  /// `y` = line width in render-target pixels, `zw` = render-target size in
+  /// pixels -- both read by `vs_line` / `fs_mesh` edges.
   pub clip_params2: Vec4,
   /// The player shadow map's `light_view_proj` (light-space clip = this *
   /// world-space frag position). Recomputed every frame from the live player
@@ -62,7 +63,9 @@ impl Default for WorldUniforms {
 }
 
 /// One WGSL module: `vs_main` (from `meshVertShader`, shared), `fs_mesh` (from
-/// `meshFragShader`) and `fs_line` (from `lineFragShader`).
+/// `meshFragShader`), `fs_line` (from `lineFragShader`) and `vs_line`, which
+/// widens [`expand_lines`] quads to `clip_params2.y` pixels (wgpu has no line
+/// width, so `LineList` is always 1px).
 ///
 /// **Gamma:** the fragment shaders write raw linear values, exactly like the
 /// C++ (which rendered into a plain, non-sRGB GL backbuffer). An earlier port
@@ -127,6 +130,49 @@ fn vs_main(@location(0) a_pos: vec3<f32>, @location(1) a_color: vec4<f32>,
   return out;
 }
 
+// Screen-space-constant-width lines. Each segment arrives as two triangles from
+// `expand_lines`: `a_pos` = this endpoint, `a_normal` = the other endpoint,
+// `a_barycentric.x` = side (+-1), `.y` = +1 at the segment's start / -1 at its
+// end (so both ends agree on which way "side" points).
+@vertex
+fn vs_line(@location(0) a_pos: vec3<f32>, @location(1) a_color: vec4<f32>,
+           @location(2) a_normal: vec3<f32>, @location(3) a_barycentric: vec3<f32>) -> VsOut {
+  let view_proj = u.projection * u.view;
+  let world = u.model * vec4<f32>(a_pos, 1.0);
+  var this_clip = view_proj * world;
+  var other_clip = view_proj * u.model * vec4<f32>(a_normal, 1.0);
+
+  // An endpoint behind the camera projects through the eye and flips the
+  // screen direction; pull it forward along the segment to just in front of
+  // the eye first. The rasterizer still does the real near-plane clip.
+  let min_w = 1e-4;
+  if (this_clip.w < min_w && other_clip.w >= min_w) {
+    let t = (min_w - this_clip.w) / (other_clip.w - this_clip.w);
+    this_clip = mix(this_clip, other_clip, t);
+  } else if (other_clip.w < min_w && this_clip.w >= min_w) {
+    let t = (min_w - other_clip.w) / (this_clip.w - other_clip.w);
+    other_clip = mix(other_clip, this_clip, t);
+  }
+
+  let viewport = u.clip_params2.zw;
+  let this_px = this_clip.xy / this_clip.w * viewport;
+  let other_px = other_clip.xy / other_clip.w * viewport;
+  var dir = (other_px - this_px) * a_barycentric.y;
+  let len = length(dir);
+  dir = select(vec2<f32>(1.0, 0.0), dir / len, len > 1e-6);
+  let perp = vec2<f32>(-dir.y, dir.x);
+  // NDC spans 2 units per viewport, so a half-width of W/2 px is W/viewport.
+  let offset_ndc = perp * a_barycentric.x * u.clip_params2.y / viewport;
+
+  var out: VsOut;
+  out.clip_pos = vec4<f32>(this_clip.xy + offset_ndc * this_clip.w, this_clip.zw);
+  out.color = a_color;
+  out.normal = vec3<f32>(0.0, 0.0, 1.0);
+  out.frag_pos = world.xyz;
+  out.barycentric = vec3<f32>(-1.0);
+  return out;
+}
+
 // Depth-only pass for the player shadow map: rasterizes just the live
 // player's opaque model from the light's point of view. Shares `Uniforms`
 // (group 0) with `vs_main` / `fs_mesh` so no separate uniform buffer is
@@ -163,6 +209,9 @@ fn player_shadow_factor(frag_pos: vec3<f32>) -> f32 {
 
 @fragment
 fn fs_mesh(in: VsOut) -> @location(0) vec4<f32> {
+  // Derivatives must be taken before the cutout `discard` makes control flow
+  // non-uniform.
+  let bary_px = in.barycentric / max(fwidth(in.barycentric), vec3<f32>(1e-6));
   let frag_vec = u.view_pos - in.frag_pos;
   let frag_dir = normalize(frag_vec);
 
@@ -216,9 +265,12 @@ fn fs_mesh(in: VsOut) -> @location(0) vec4<f32> {
   //   return vec4<f32>(keep, m, 0, 1);
   // }
 
-  let edge_thickness = 0.015;
+  // Each of the two triangles sharing an edge draws its own side, so half the
+  // line width per triangle gives `clip_params2.y` pixels in total.
+  let edge_half_width = u.clip_params2.y * 0.5;
   let min_bary = min(min(in.barycentric.x, in.barycentric.y), in.barycentric.z);
-  if (min_bary > 0.0 && min_bary < edge_thickness) {
+  let min_bary_px = min(min(bary_px.x, bary_px.y), bary_px.z);
+  if (min_bary > 0.0 && min_bary_px < edge_half_width) {
     return vec4<f32>(vec3<f32>(0.2), 1.0);
   }
   // Player shadow -- only applied to world geometry (`player_pos.w != 0`),
@@ -418,7 +470,8 @@ impl WorldPipelines {
       alpha: wgpu::BlendComponent::OVER,
     };
 
-    let build = |fs_entry: &str,
+    let build = |vs_entry: &str,
+                 fs_entry: &str,
                  topology: wgpu::PrimitiveTopology,
                  blend: Option<wgpu::BlendState>,
                  depth_write: bool,
@@ -429,7 +482,7 @@ impl WorldPipelines {
         layout: Some(&pipeline_layout),
         vertex: wgpu::VertexState {
           module: &shader,
-          entry_point: Some("vs_main"),
+          entry_point: Some(vs_entry),
           compilation_options: wgpu::PipelineCompilationOptions::default(),
           buffers: &[Some(Vert::LAYOUT)],
         },
@@ -466,6 +519,7 @@ impl WorldPipelines {
 
     let mesh_opaque = CULL_MODES.map(|c| {
       build(
+        "vs_main",
         "fs_mesh",
         wgpu::PrimitiveTopology::TriangleList,
         None,
@@ -475,6 +529,7 @@ impl WorldPipelines {
     });
     let mesh_translucent = CULL_MODES.map(|c| {
       build(
+        "vs_main",
         "fs_mesh",
         wgpu::PrimitiveTopology::TriangleList,
         Some(alpha_blend),
@@ -483,15 +538,17 @@ impl WorldPipelines {
       )
     });
     let line_opaque = build(
+      "vs_line",
       "fs_line",
-      wgpu::PrimitiveTopology::LineList,
+      wgpu::PrimitiveTopology::TriangleList,
       None,
       true,
       None,
     );
     let line_translucent = build(
+      "vs_line",
       "fs_line",
-      wgpu::PrimitiveTopology::LineList,
+      wgpu::PrimitiveTopology::TriangleList,
       Some(alpha_blend),
       false,
       None,
@@ -630,6 +687,30 @@ impl WorldPipelines {
   }
 }
 
+/// Line width, in render-target (physical) pixels, of every world-view line
+/// and collision-mesh edge.
+pub const LINE_WIDTH_PX: f32 = 2.0;
+
+/// Expand `LineList` pairs into the two-triangles-per-segment form `vs_line`
+/// widens (see its comment for the attribute packing). Appends to `out`; a
+/// trailing unpaired vertex is dropped.
+pub fn expand_lines(lines: &[Vert], out: &mut Vec<Vert>) {
+  out.reserve(lines.len() / 2 * 6);
+  for [a, b] in lines.as_chunks::<2>().0 {
+    let corner = |this: &Vert, other: &Vert, side: f32, dir: f32| Vert {
+      pos: this.pos,
+      color: this.color,
+      normal: other.pos,
+      barycentric: [side, dir, 0.0],
+    };
+    let a0 = corner(a, b, -1.0, 1.0);
+    let a1 = corner(a, b, 1.0, 1.0);
+    let b0 = corner(b, a, -1.0, -1.0);
+    let b1 = corner(b, a, 1.0, -1.0);
+    out.extend_from_slice(&[a0, a1, b1, b1, b0, a0]);
+  }
+}
+
 #[cfg(test)]
 mod tests {
   use super::*;
@@ -673,9 +754,36 @@ mod tests {
   }
 
   #[test]
+  fn expand_lines_packs_other_endpoint_and_sides() {
+    let mk = |x: f32, c: f32| Vert {
+      pos: [x, 0.0, 0.0],
+      color: [c, c, c, 1.0],
+      normal: [0.0, 0.0, 1.0],
+      barycentric: [-1.0; 3],
+    };
+    let mut out = Vec::new();
+    expand_lines(&[mk(0.0, 0.25), mk(1.0, 0.75), mk(5.0, 0.0)], &mut out);
+    assert_eq!(out.len(), 6);
+    for v in &out {
+      let (this_x, other_x) = (v.pos[0], v.normal[0]);
+      assert_ne!(this_x, other_x);
+      // start of the segment carries dir +1 and its own color.
+      let start = this_x == 0.0;
+      assert_eq!(v.barycentric[1], if start { 1.0 } else { -1.0 });
+      assert_eq!(v.color[0], if start { 0.25 } else { 0.75 });
+    }
+    let sides: Vec<f32> = out.iter().map(|v| v.barycentric[0]).collect();
+    assert_eq!(sides.iter().filter(|s| **s > 0.0).count(), 3);
+  }
+
+  #[test]
   fn world_shader_wgsl_parses() {
     // `wgpu::naga` is wgpu-core's re-export (native builds enable wgpu_core).
-    wgpu::naga::front::wgsl::parse_str(WORLD_SHADER_WGSL)
+    use wgpu::naga::valid::{Capabilities, ValidationFlags, Validator};
+    let module = wgpu::naga::front::wgsl::parse_str(WORLD_SHADER_WGSL)
       .expect("WORLD_SHADER_WGSL should parse cleanly");
+    Validator::new(ValidationFlags::all(), Capabilities::empty())
+      .validate(&module)
+      .expect("WORLD_SHADER_WGSL should validate (types, uniformity)");
   }
 }
