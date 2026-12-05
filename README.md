@@ -82,6 +82,8 @@ Start Dolphin, load Metroid Prime, and Prime Watch will attach on its own.
 - Update dependencies
 - Now uses your system font rather than a built-in one
 - Saves/loads most settings to the save file
+- Thickened the lines a bit
+- Added an option to display velocity as XYZ
 
 ### 1.5.5
 - Fix for the text selection bug
