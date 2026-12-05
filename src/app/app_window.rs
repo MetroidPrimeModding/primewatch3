@@ -516,7 +516,11 @@ impl AppWindow {
                 ui.menu_button("Velocity vector", |ui| {
                   let display = &mut self.world.velocity_display;
                   ui.radio_value(display, VelocityDisplay::Line, "Line");
-                  ui.radio_value(display, VelocityDisplay::Components, "XYZ components");
+                  ui.radio_value(
+                    display,
+                    VelocityDisplay::Components,
+                    "Player-relative components",
+                  );
                 });
                 ui.menu_button("Loading status", |ui| {
                   let display = &mut self.world.resource_name_display;

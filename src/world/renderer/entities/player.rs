@@ -1,4 +1,6 @@
-use glam::{Mat4, Vec2, Vec3, Vec4};
+use glam::{Mat4, Quat, Vec2, Vec3, Vec4};
+
+use crate::gl::immediate::ImmediateModeBuffer;
 
 use crate::gl::shapes;
 
@@ -18,6 +20,27 @@ pub(crate) fn player_speed_color(angle: f32) -> Vec4 {
     Vec4::new(0.0, 1.0, 1.0, 1.0)
   } else {
     Vec4::new(0.0, percent * 0.5 + 0.5, 0.0, 1.0)
+  }
+}
+
+/// World units drawn per unit of velocity.
+const VELOCITY_SCALE: f32 = 0.3;
+/// The player's forward/back speed cap, in velocity units.
+const FORWARD_SPEED_CAP: f32 = 16.5;
+
+/// A line from `from` to `to` with a two-stroke arrowhead at `to`, the head
+/// lying in the XY plane (rotated about Z). The head scales with the shaft so
+/// short vectors stay legible, capped so long ones don't get huge heads.
+fn add_flat_arrow(buf: &mut ImmediateModeBuffer, from: Vec3, to: Vec3) {
+  buf.add_line(from, to);
+  let shaft = to - from;
+  let len = shaft.length();
+  if len < 1e-4 {
+    return;
+  }
+  let back = -shaft / len * (len * 0.25).min(0.3);
+  for angle in [0.5f32, -0.5] {
+    buf.add_line(to, to + Quat::from_rotation_z(angle) * back);
   }
 }
 
@@ -54,67 +77,67 @@ impl WorldRenderer {
     }
 
     // Speed indicator — always on the opaque `render_buff`.
-    let z = if ghost.is_morphed { 0.7 } else { 2.7 / 2.0 };
-    self.render_buff.set_transform(Mat4::from_translation(
-      ghost.position + Vec3::new(0.0, 0.0, z),
-    ));
-
     let forward3 = (ghost.orientation * Vec3::Y).normalize();
     let forward = Vec2::new(forward3.x, forward3.y);
-    let movement3 = ghost.velocity.normalize();
-    let movement = Vec2::new(movement3.x, movement3.y);
-    let angle = (forward.dot(movement) / (forward.length() * movement.length())).acos();
-    let speed_color = player_speed_color(angle);
+    let v = ghost.velocity * VELOCITY_SCALE;
 
-    self.render_buff.set_color([1.0, 1.0, 1.0, 1.0]);
-    self
-      .render_buff
-      .add_line(Vec3::ZERO, Vec3::new(forward.x, forward.y, 0.0));
-    let v = ghost.velocity * 0.003;
-    if self.velocity_display == VelocityDisplay::Components {
-      self.draw_velocity_components(v);
+    match self.velocity_display {
+      VelocityDisplay::Line => {
+        let z = if ghost.is_morphed { 0.7 } else { 2.7 / 2.0 };
+        self.render_buff.set_transform(Mat4::from_translation(
+          ghost.position + Vec3::new(0.0, 0.0, z),
+        ));
+        let movement3 = ghost.velocity.normalize();
+        let movement = Vec2::new(movement3.x, movement3.y);
+        let angle = (forward.dot(movement) / (forward.length() * movement.length())).acos();
+        self
+          .render_buff
+          .set_color(player_speed_color(angle).to_array());
+        self.render_buff.add_line(Vec3::ZERO, v);
+      }
+      VelocityDisplay::Components => {
+        self
+          .render_buff
+          .set_transform(Mat4::from_translation(ghost.position));
+        self.draw_velocity_components(v, forward);
+      }
     }
-    self.render_buff.set_color(speed_color.to_array());
-    self.render_buff.add_line(Vec3::ZERO, v);
   }
 
-  /// The axis-aligned box spanned by `v` from the origin of the current
-  /// `render_buff` transform: the three edges leaving the origin in X/Y/Z
-  /// colours, the remaining nine dim, plus the XY-plane diagonal.
-  fn draw_velocity_components(&mut self, v: Vec3) {
-    let (x, y, z) = (
-      Vec3::new(v.x, 0.0, 0.0),
-      Vec3::new(0.0, v.y, 0.0),
-      Vec3::new(0.0, 0.0, v.z),
-    );
+  /// `v`'s horizontal part split along the player's yaw, as a right triangle
+  /// at the feet: left/right from the origin, forward/back from its tip, and
+  /// the horizontal velocity as the hypotenuse. The forward/back line is
+  /// extended in dark gray up to [`FORWARD_SPEED_CAP`], or crossed by a gray
+  /// tick at the cap when over it. `forward` is the facing projected onto XY
+  /// (not normalized).
+  fn draw_velocity_components(&mut self, v: Vec3, forward: Vec2) {
+    // Pitch/roll are ignored so the triangle stays in the horizontal plane.
+    let fwd = forward.try_normalize().unwrap_or(Vec2::Y).extend(0.0);
+    let right = fwd.cross(Vec3::Z);
+    let f = fwd * v.dot(fwd);
+    let r = right * v.dot(right);
     let buf = &mut self.render_buff;
 
-    buf.set_color([0.5, 0.5, 0.5, 1.0]);
-    for (a, b) in [
-      (x, x + y),
-      (y, x + y),
-      (z, x + z),
-      (z, y + z),
-      (x + z, v),
-      (y + z, v),
-      (x, x + z),
-      (y, y + z),
-      (x + y, v),
-    ] {
-      buf.add_line(a, b);
+    buf.set_color([0.2, 1.0, 0.2, 1.0]);
+    add_flat_arrow(buf, Vec3::ZERO, r);
+    // Where the forward/back component would sit at the speed cap, on the
+    // side the player is currently moving (forward when stationary).
+    let forward_speed = v.dot(fwd);
+    let cap_len = FORWARD_SPEED_CAP * VELOCITY_SCALE;
+    let cap = r + fwd * cap_len.copysign(forward_speed);
+    if forward_speed.abs() < cap_len {
+      buf.set_color([0.3, 0.3, 0.3, 1.0]);
+      buf.add_line(f + r, cap);
+    } else {
+      let tick = right * cap_len * 0.25;
+      buf.set_color([0.6, 0.6, 0.6, 1.0]);
+      buf.add_line(cap - tick, cap + tick);
     }
 
-    buf.set_color([1.0, 0.0, 1.0, 1.0]);
-    buf.add_line(Vec3::ZERO, x + y);
-
-    for (axis, color) in [
-      (x, [1.0, 0.2, 0.2, 1.0]),
-      (y, [0.2, 1.0, 0.2, 1.0]),
-      (z, [0.3, 0.5, 1.0, 1.0]),
-    ] {
-      buf.set_color(color);
-      buf.add_line(Vec3::ZERO, axis);
-    }
+    buf.set_color([1.0, 0.2, 0.2, 1.0]);
+    add_flat_arrow(buf, r, f + r);
+    buf.set_color([1.0, 1.0, 1.0, 1.0]);
+    add_flat_arrow(buf, Vec3::ZERO, f + r);
   }
 }
 

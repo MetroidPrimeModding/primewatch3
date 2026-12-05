@@ -3,17 +3,17 @@ struct CAreaOctTree {
     CAreaOctTree::Node::ETreeType treeType = mTreeType
     *u8 buf = mBuf
     *u8 treebuff = mTreeBuf
-    u32 matCount = mMatCount
+    u32 matCount = mMaterialCount
     *u32 materials = mMaterials
-    *u8 vertMats = mVertMats
-    *u8 edgeMats = mEdgeMats
-    *u8 polyMats = mPolyMats
+    *u8 vertMats = mVertexMaterials
+    *u8 edgeMats = mEdgeMaterials
+    *u8 polyMats = mSurfaceMaterials
     u32 edgeCount = mEdgeCount
     *CCollisionEdge edges = mEdges
-    u32 polyCount = mPolyCount
-    *u16 polyEdges = mPolyEdges
-    u32 vertCount = mVertCount
-    *f32 verts = mVerts
+    u32 polyCount = mTriangleCount
+    *u16 polyEdges = mSurfaceIndices
+    u32 vertCount = mVertexCount
+    *f32 verts = mVertices
 }
 
 struct CAreaOctTree::Node {

@@ -1,6 +1,6 @@
 struct CMotionState {
     CVector3f translation = mTranslation
     CQuaternion orientation = mOrientation
-    CVector3f velocity = mVelocity
+    CVector3f momentum = mMomentum
     CVector3f angularMomentum = mAngularMomentum
 }

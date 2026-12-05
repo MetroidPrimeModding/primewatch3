@@ -6,13 +6,12 @@
 #
 # Environment:
 #   DECOMP  prime-decomp checkout                        (default: ../prime-decomp)
-#   DTK     decomp-toolkit source dir or binary with `dwarf types`, passed to
-#           configure.py --dtk                           (default: ../decomp-toolkit)
+#   DTK     decomp-toolkit source dir or binary, passed to configure.py --dtk
+#           (default: the release prime-decomp pins; needs `dwarf types`, v1.9.0+)
 set -euo pipefail
 
 root=$(cd "$(dirname "$0")/.." && pwd)
 decomp=$(realpath "${DECOMP:-$root/../prime-decomp}")
-dtk=$(realpath "${DTK:-$root/../decomp-toolkit}")
 
 if [ $# -gt 0 ]; then
   versions=("$@")
@@ -25,10 +24,15 @@ for v in "${versions[@]}"; do
   version_args+=(-v "$v")
 done
 
+configure_args=()
+if [ -n "${DTK:-}" ]; then
+  configure_args+=(--dtk "$(realpath "$DTK")")
+fi
+
 # Symbols don't need a build, so write them even if a layout export fails.
 status=0
 python3 "$decomp/scripts/export_types.py" -o "$root/prime_defs/layouts" "${version_args[@]}" \
-  -- --dtk "$dtk" || status=$?
+  -- "${configure_args[@]}" || status=$?
 python3 "$decomp/scripts/export_data_symbols.py" -o "$root/prime_defs/symbols" \
   --aliases "$root/tools/symbol_aliases.txt" "${versions[@]}"
 exit $status

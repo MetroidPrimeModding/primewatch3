@@ -1,7 +1,7 @@
 struct CMaterialFilter {
-  u64 include = include
-  u64 exclude = exclude
-  EFilterType type = type
+  u64 include = mInclude
+  u64 exclude = mExclude
+  EFilterType type = mType
 }
 
 enum EFilterType: u32 { Always, Include, Exclude, IncludeExclude }

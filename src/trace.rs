@@ -95,7 +95,7 @@ fn attach(dolphin: &mut DolphinMemoryAccess) -> Result<(), String> {
 struct PlayerSample {
   pos: glam::Vec3,
   vel: glam::Vec3,
-  momentum: glam::Vec3,
+  constant_force: glam::Vec3,
   force: glam::Vec3,
   impulse: glam::Vec3,
   movement_state: u32,
@@ -115,7 +115,7 @@ impl PlayerSample {
         .w_axis
         .truncate(),
       vel: vec("velocity")?,
-      momentum: vec("momentum")?,
+      constant_force: vec("constantForce")?,
       force: vec("force")?,
       impulse: vec("impulse")?,
       movement_state: player.get_member(ctx, "movementState")?.read_u32(ctx)?,
@@ -137,7 +137,7 @@ impl PlayerSample {
       self.vel.x.to_bits(),
       self.vel.y.to_bits(),
       self.vel.z.to_bits(),
-      self.momentum.z.to_bits(),
+      self.constant_force.z.to_bits(),
       self.force.z.to_bits(),
       self.impulse.z.to_bits(),
       self.movement_state,
@@ -165,7 +165,7 @@ fn read_areas(ctx: &Ctx) -> Vec<Area> {
   };
   let count = list
     .get_member(ctx, "count")
-    .and_then(|c| c.read_u32(ctx))
+    .and_then(|c| c.read_u32(ctx))6
     .unwrap_or(0);
   let Some(first) = list.get_member(ctx, "first") else {
     return areas;
@@ -260,7 +260,7 @@ fn trace(opts: &Options) -> Result<(), String> {
       s.vel.x,
       s.vel.y,
       s.vel.z,
-      s.momentum.z,
+      s.constant_force.z,
       s.force.z,
       s.impulse.z,
       s.movement_state,
@@ -313,7 +313,7 @@ fn write_header(
   }
   writeln!(
     out,
-    "row,ms,x,y,z,z_bits,vx,vy,vz,momentum_z,force_z,impulse_z,movement_state,morph_state,\
+    "row,ms,x,y,z,z_bits,vx,vy,vz,constant_force_z,force_z,impulse_z,movement_state,morph_state,\
      falling_time,step_up,step_down,sliding_on_wall,in_water,in_bounds"
   )
 }

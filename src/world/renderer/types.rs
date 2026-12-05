@@ -27,8 +27,8 @@ pub enum CameraMode {
 pub enum VelocityDisplay {
   #[default]
   Line,
-  /// The line plus its X/Y/Z components, the axis-aligned box they span, and
-  /// the horizontal (XY) diagonal.
+  /// Player-relative forward/right horizontal components at the feet, with the
+  /// rectangle they span, instead of the line.
   Components,
 }
 

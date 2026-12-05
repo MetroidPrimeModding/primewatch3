@@ -512,8 +512,14 @@ impl WorldRenderer {
         {
           self.last_non_colliding.orientation = q;
         }
-        if let Some(v) = read_vec3_member(ctx, &lncs, "velocity") {
-          self.last_non_colliding.velocity = v;
+        let mass = player
+          .get_member(ctx, "mass")
+          .and_then(|m| m.read_f32(ctx))
+          .filter(|m| *m > 0.0);
+        if let Some(momentum) = read_vec3_member(ctx, &lncs, "momentum")
+          && let Some(mass) = mass
+        {
+          self.last_non_colliding.velocity = momentum / mass;
         }
       }
       if let Some(v) = read_vec3_member(ctx, &player, "lookDir") {
