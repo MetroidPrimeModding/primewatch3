@@ -165,7 +165,7 @@ fn read_areas(ctx: &Ctx) -> Vec<Area> {
   };
   let count = list
     .get_member(ctx, "count")
-    .and_then(|c| c.read_u32(ctx))6
+    .and_then(|c| c.read_u32(ctx))
     .unwrap_or(0);
   let Some(first) = list.get_member(ctx, "first") else {
     return areas;
