@@ -9,6 +9,8 @@ use std::collections::VecDeque;
 
 use glam::Vec3;
 
+use super::types::TrailColorMode;
+
 /// Seconds of in-game time kept.
 pub const TRAIL_SECONDS: f64 = 30.0;
 
@@ -22,6 +24,46 @@ const TELEPORT_SPEED: f32 = 200.0;
 struct Sample {
   igt: f64,
   pos: Vec3,
+  state: MovementState,
+}
+
+/// `EPlayerMovementState`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MovementState {
+  OnGround,
+  Leaping,
+  Falling,
+  OffLedge,
+  Bouncing,
+}
+
+impl MovementState {
+  pub fn rgb(self) -> [u8; 3] {
+    match self {
+      Self::OnGround => [120, 220, 120],
+      Self::Leaping => [120, 200, 255],
+      Self::Falling => [255, 170, 80],
+      Self::OffLedge => [255, 120, 120],
+      Self::Bouncing => [230, 130, 255],
+    }
+  }
+
+  fn color(self) -> [f32; 4] {
+    let [r, g, b] = self.rgb().map(|c| c as f32 / 255.0);
+    [r, g, b, 1.0]
+  }
+
+  /// `None` for a value outside the enum (e.g. a mid-load garbage read).
+  pub fn from_raw(raw: u32) -> Option<Self> {
+    Some(match raw {
+      0 => Self::OnGround,
+      1 => Self::Leaping,
+      2 => Self::Falling,
+      3 => Self::OffLedge,
+      4 => Self::Bouncing,
+      _ => return None,
+    })
+  }
 }
 
 #[derive(Debug, Default)]
@@ -37,7 +79,7 @@ impl PositionTrail {
   /// IGT that doesn't advance (paused, same frame re-read) adds nothing. IGT
   /// moving backwards means a load or savestate: the old trail no longer
   /// describes a path to here, so it's dropped.
-  pub fn record(&mut self, igt: f64, pos: Vec3) {
+  pub fn record(&mut self, igt: f64, pos: Vec3, state: MovementState) {
     if let Some(last) = self.samples.back() {
       if igt < last.igt {
         self.samples.clear();
@@ -45,7 +87,7 @@ impl PositionTrail {
         return;
       }
     }
-    self.samples.push_back(Sample { igt, pos });
+    self.samples.push_back(Sample { igt, pos, state });
     while self
       .samples
       .front()
@@ -55,8 +97,41 @@ impl PositionTrail {
     }
   }
 
+  /// Where the movement state changed, with the state entered. The first
+  /// sample is not a transition: it's just where the window starts.
+  pub fn transitions(&self) -> Vec<(Vec3, MovementState)> {
+    self
+      .samples
+      .iter()
+      .zip(self.samples.iter().skip(1))
+      .filter(|(a, b)| a.state != b.state)
+      .map(|(_, b)| (b.pos, b.state))
+      .collect()
+  }
+
   /// Line segments as `(start, end, rgba)`, oldest first.
-  pub fn segments(&self) -> Vec<(Vec3, Vec3, [f32; 4])> {
+  pub fn segments(&self, mode: TrailColorMode) -> Vec<(Vec3, Vec3, [f32; 4])> {
+    match mode {
+      TrailColorMode::Speed => self.speed_segments(),
+      TrailColorMode::MovementState => self.state_segments(),
+    }
+  }
+
+  /// Each segment takes the state the player was in at its start.
+  fn state_segments(&self) -> Vec<(Vec3, Vec3, [f32; 4])> {
+    self
+      .samples
+      .iter()
+      .zip(self.samples.iter().skip(1))
+      .filter(|(a, b)| {
+        let dt = (b.igt - a.igt) as f32;
+        a.pos != b.pos && a.pos.distance(b.pos) / dt <= TELEPORT_SPEED
+      })
+      .map(|(a, b)| (a.pos, b.pos, a.state.color()))
+      .collect()
+  }
+
+  fn speed_segments(&self) -> Vec<(Vec3, Vec3, [f32; 4])> {
     let spans: Vec<(Vec3, Vec3, f32, f32)> = self
       .samples
       .iter()
@@ -111,7 +186,11 @@ mod tests {
     let x0 = trail.samples.back().map_or(0.0, |s| s.pos.x);
     for i in 0..=seconds * 10 {
       let t = i as f32 / 10.0;
-      trail.record(start + t as f64, Vec3::new(x0 + speed * t, 0.0, 0.0));
+      trail.record(
+        start + t as f64,
+        Vec3::new(x0 + speed * t, 0.0, 0.0),
+        MovementState::OnGround,
+      );
     }
   }
 
@@ -125,11 +204,11 @@ mod tests {
     // 1 s at speed 1, 1 s at speed 3, 1 s at speed 5: mean 3.
     let mut x = 0.0;
     for (i, v) in [1.0f32, 3.0, 5.0].into_iter().enumerate() {
-      t.record(i as f64, Vec3::new(x, 0.0, 0.0));
+      t.record(i as f64, Vec3::new(x, 0.0, 0.0), MovementState::OnGround);
       x += v;
     }
-    t.record(3.0, Vec3::new(x, 0.0, 0.0));
-    let segs = t.segments();
+    t.record(3.0, Vec3::new(x, 0.0, 0.0), MovementState::OnGround);
+    let segs = t.speed_segments();
     assert_eq!(color_of(&segs, 0.5), [1.0, 0.0, 0.0, 1.0]);
     assert_eq!(color_of(&segs, 2.0), [1.0, 1.0, 0.0, 1.0]);
     assert_eq!(color_of(&segs, 6.0), [0.0, 1.0, 0.0, 1.0]);
@@ -138,11 +217,11 @@ mod tests {
   #[test]
   fn teleports_are_neither_drawn_nor_counted() {
     let mut t = PositionTrail::default();
-    t.record(0.0, Vec3::ZERO);
-    t.record(1.0, Vec3::new(2.0, 0.0, 0.0));
-    t.record(2.0, Vec3::new(1000.0, 0.0, 0.0));
-    t.record(3.0, Vec3::new(1002.0, 0.0, 0.0));
-    let segs = t.segments();
+    t.record(0.0, Vec3::ZERO, MovementState::OnGround);
+    t.record(1.0, Vec3::new(2.0, 0.0, 0.0), MovementState::OnGround);
+    t.record(2.0, Vec3::new(1000.0, 0.0, 0.0), MovementState::OnGround);
+    t.record(3.0, Vec3::new(1002.0, 0.0, 0.0), MovementState::OnGround);
+    let segs = t.speed_segments();
     assert_eq!(segs.len(), 2);
     assert!(segs.iter().all(|s| s.2 == [1.0, 1.0, 0.0, 1.0]));
   }
@@ -151,7 +230,11 @@ mod tests {
   fn constant_speed_is_all_yellow() {
     let mut t = PositionTrail::default();
     line(&mut t, 4.0, 3);
-    assert!(t.segments().iter().all(|s| s.2 == [1.0, 1.0, 0.0, 1.0]));
+    assert!(
+      t.speed_segments()
+        .iter()
+        .all(|s| s.2 == [1.0, 1.0, 0.0, 1.0])
+    );
   }
 
   #[test]
@@ -167,7 +250,7 @@ mod tests {
   fn igt_going_backwards_resets_the_trail() {
     let mut t = PositionTrail::default();
     line(&mut t, 5.0, 3);
-    t.record(1.0, Vec3::ZERO);
+    t.record(1.0, Vec3::ZERO, MovementState::OnGround);
     assert_eq!(t.samples.len(), 1);
   }
 
@@ -175,16 +258,43 @@ mod tests {
   fn a_stationary_player_draws_nothing() {
     let mut t = PositionTrail::default();
     for i in 0..10 {
-      t.record(i as f64, Vec3::ONE);
+      t.record(i as f64, Vec3::ONE, MovementState::OnGround);
     }
-    assert!(t.segments().is_empty());
+    assert!(t.speed_segments().is_empty());
+  }
+
+  #[test]
+  fn transitions_report_the_state_entered_where_it_changed() {
+    use MovementState::*;
+    let mut t = PositionTrail::default();
+    for (i, st) in [OnGround, OnGround, Leaping, Leaping, Falling, OnGround]
+      .into_iter()
+      .enumerate()
+    {
+      t.record(i as f64, Vec3::new(i as f32, 0.0, 0.0), st);
+    }
+    let got: Vec<_> = t.transitions().into_iter().map(|(p, s)| (p.x, s)).collect();
+    assert_eq!(got, vec![(2.0, Leaping), (4.0, Falling), (5.0, OnGround)]);
+  }
+
+  #[test]
+  fn state_mode_colours_by_state_at_segment_start() {
+    use MovementState::*;
+    let mut t = PositionTrail::default();
+    for (i, st) in [OnGround, Falling, Falling].into_iter().enumerate() {
+      t.record(i as f64, Vec3::new(i as f32, 0.0, 0.0), st);
+    }
+    let segs = t.segments(TrailColorMode::MovementState);
+    assert_eq!(segs.len(), 2);
+    assert_eq!(segs[0].2, OnGround.color());
+    assert_eq!(segs[1].2, Falling.color());
   }
 
   #[test]
   fn repeated_igt_is_ignored() {
     let mut t = PositionTrail::default();
-    t.record(1.0, Vec3::ZERO);
-    t.record(1.0, Vec3::X);
+    t.record(1.0, Vec3::ZERO, MovementState::OnGround);
+    t.record(1.0, Vec3::X, MovementState::OnGround);
     assert_eq!(t.samples.len(), 1);
   }
 }

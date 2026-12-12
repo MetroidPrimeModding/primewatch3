@@ -2,6 +2,7 @@
 //! mode enums, the `GameCamera` / `WorldInput` snapshots, the per-feature
 //! render-config toggle structs, and the screen-space text overlay.
 
+use super::trail::MovementState;
 use glam::{Vec2, Vec3};
 use serde::{Deserialize, Serialize};
 
@@ -25,11 +26,19 @@ pub enum CameraMode {
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default, Serialize, Deserialize)]
 pub enum VelocityDisplay {
+  Off,
   #[default]
   Line,
   /// Player-relative forward/right horizontal components at the feet, with the
   /// rectangle they span, instead of the line.
   Components,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default, Serialize, Deserialize)]
+pub enum TrailColorMode {
+  #[default]
+  Speed,
+  MovementState,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
@@ -252,6 +261,8 @@ pub struct WorldSettings {
   pub tri_picker_enabled: bool,
   pub reposition_failsafe_enabled: bool,
   pub position_trail_enabled: bool,
+  pub position_trail_icons: bool,
+  pub position_trail_color: TrailColorMode,
   pub shot_path_enabled: bool,
   pub velocity_display: VelocityDisplay,
   pub resource_name_display: ResourceNameDisplay,
@@ -277,6 +288,8 @@ impl Default for WorldSettings {
       tri_picker_enabled: false,
       reposition_failsafe_enabled: false,
       position_trail_enabled: true,
+      position_trail_icons: true,
+      position_trail_color: TrailColorMode::default(),
       shot_path_enabled: false,
       velocity_display: VelocityDisplay::default(),
       resource_name_display: ResourceNameDisplay::default(),
@@ -288,6 +301,13 @@ impl Default for WorldSettings {
 pub struct TextOverlay {
   pub screen_pos: Vec2,
   pub text: String,
+}
+
+/// A screen-space icon, positioned like [`TextOverlay`].
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct IconOverlay {
+  pub screen_pos: Vec2,
+  pub icon: MovementState,
 }
 
 pub(crate) const OVERLAY_LINE_HEIGHT: f32 = 14.0;

@@ -15,8 +15,9 @@ use crate::mem::game_version::GameVersion;
 use crate::mem::globals::{get_main, get_memory_card, get_state_manager, get_tweak_player};
 use crate::mem::resource_names::ResourceNameDisplay;
 use crate::ui_state;
-use crate::world::renderer::VelocityDisplay;
+use crate::world::renderer::{TrailColorMode, VelocityDisplay};
 
+use super::icons;
 use super::input::WorldViewInput;
 use super::menu_action::{MenuAction, apply_menu_action};
 use super::objects_window::render_objects_window;
@@ -167,6 +168,7 @@ impl AppWindow {
     surface.configure(&device, &config);
 
     let egui_ctx = egui::Context::default();
+    egui_extras::install_image_loaders(&egui_ctx);
     egui_ctx.add_font_provider(Arc::new(
       egui_system_font_provider::SystemFontProvider::new(),
     ));
@@ -509,13 +511,25 @@ impl AppWindow {
                   &mut self.world.reposition_failsafe_enabled,
                   "Collision reposition failsafe",
                 );
-                ui.checkbox(
-                  &mut self.world.position_trail_enabled,
-                  "Position trail (30s)",
-                );
+                ui.menu_button("Position trail (30s)", |ui| {
+                  ui.checkbox(&mut self.world.position_trail_enabled, "Enabled");
+                  ui.checkbox(&mut self.world.position_trail_icons, "State change icons");
+                  ui.separator();
+                  let color = &mut self.world.position_trail_color;
+                  ui.radio_value(color, TrailColorMode::Speed, "Color by speed");
+                  ui.radio_value(
+                    color,
+                    TrailColorMode::MovementState,
+                    "Color by movement state",
+                  );
+                  ui.separator();
+                  ui.label("Icon key");
+                  icons::legend(ui);
+                });
                 ui.checkbox(&mut self.world.shot_path_enabled, "Beam shot path");
                 ui.menu_button("Velocity vector", |ui| {
                   let display = &mut self.world.velocity_display;
+                  ui.radio_value(display, VelocityDisplay::Off, "Off");
                   ui.radio_value(display, VelocityDisplay::Line, "Line");
                   ui.radio_value(
                     display,
@@ -644,6 +658,10 @@ impl AppWindow {
         let sx = rect.width() / tw.max(1) as f32;
         let sy = rect.height() / th.max(1) as f32;
         let painter = ui.painter_at(rect);
+        for ov in &self.world.icon_overlays {
+          let pos = rect.min + egui::vec2(ov.screen_pos.x * sx, ov.screen_pos.y * sy);
+          icons::paint(ui, rect, ov.icon, pos);
+        }
         for ov in &self.world.text_overlays {
           let pos = rect.min + egui::vec2(ov.screen_pos.x * sx, ov.screen_pos.y * sy);
           painter.text(

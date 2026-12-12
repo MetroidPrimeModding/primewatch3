@@ -23,7 +23,7 @@ mod entities;
 mod gpu;
 mod shadow;
 mod shot_path;
-mod trail;
+pub mod trail;
 mod ui;
 
 use std::collections::{BTreeMap, HashMap, HashSet};
@@ -50,9 +50,9 @@ use crate::world::ray_trace::{self, Ray, raycast_mesh};
 
 pub use camera::quat_from_euler;
 pub use types::{
-  ActorRenderConfig, CameraMode, CullType, GameCamera, HoveredTri, OrbitPlayerCameraOrigin,
-  PlayerClipConfig, PlayerGhost, ShadowConfig, TextOverlay, TriggerRenderConfig, VelocityDisplay,
-  WorldInput, WorldSettings,
+  ActorRenderConfig, CameraMode, CullType, GameCamera, HoveredTri, IconOverlay,
+  OrbitPlayerCameraOrigin, PlayerClipConfig, PlayerGhost, ShadowConfig, TextOverlay,
+  TrailColorMode, TriggerRenderConfig, VelocityDisplay, WorldInput, WorldSettings,
 };
 
 mod camera_hints;
@@ -160,6 +160,9 @@ pub struct WorldRenderer {
   /// Screen-space labels accumulated this frame (HP / item / fuse counts).
   /// Cleared at the top of every [`WorldRenderer::update`].
   pub text_overlays: Vec<TextOverlay>,
+  /// Movement-transition markers along the position trail, rebuilt each frame.
+  pub icon_overlays: Vec<IconOverlay>,
+  player_movement_state: Option<trail::MovementState>,
 
   /// The collision triangle the mouse is over this frame, from the un-projected
   /// pointer ray (`WorldInput::hover_pos`). Recomputed at the end of every
@@ -215,6 +218,9 @@ pub struct WorldRenderer {
   /// Whether the recent-position trail is recorded and drawn. Toggled from the
   /// Tools menu.
   pub position_trail_enabled: bool,
+  /// Movement-state change markers on the trail.
+  pub position_trail_icons: bool,
+  pub position_trail_color: TrailColorMode,
   position_trail: trail::PositionTrail,
   /// Whether the predicted beam-shot line is drawn. Toggled from the Tools menu.
   pub shot_path_enabled: bool,
@@ -302,6 +308,8 @@ impl WorldRenderer {
       cam_viewport: [0.0, 0.0, size.0 as f32, size.1 as f32],
       game_cam: GameCamera::default(),
       text_overlays: Vec::new(),
+      icon_overlays: Vec::new(),
+      player_movement_state: None,
       hovered_tri: None,
       tri_picker_enabled: settings.tri_picker_enabled,
       resource_name_display: settings.resource_name_display,
@@ -316,6 +324,8 @@ impl WorldRenderer {
       player_diverged_frames: 0,
       player_look_vec: Vec3::ZERO,
       position_trail_enabled: settings.position_trail_enabled,
+      position_trail_icons: settings.position_trail_icons,
+      position_trail_color: settings.position_trail_color,
       position_trail: trail::PositionTrail::default(),
       shot_path_enabled: settings.shot_path_enabled,
       shot_ray: None,
@@ -363,6 +373,8 @@ impl WorldRenderer {
       tri_picker_enabled: self.tri_picker_enabled,
       reposition_failsafe_enabled: self.reposition_failsafe_enabled,
       position_trail_enabled: self.position_trail_enabled,
+      position_trail_icons: self.position_trail_icons,
+      position_trail_color: self.position_trail_color,
       shot_path_enabled: self.shot_path_enabled,
       velocity_display: self.velocity_display,
       resource_name_display: self.resource_name_display,
@@ -388,6 +400,8 @@ impl WorldRenderer {
     self.tri_picker_enabled = s.tri_picker_enabled;
     self.reposition_failsafe_enabled = s.reposition_failsafe_enabled;
     self.position_trail_enabled = s.position_trail_enabled;
+    self.position_trail_icons = s.position_trail_icons;
+    self.position_trail_color = s.position_trail_color;
     self.shot_path_enabled = s.shot_path_enabled;
     self.velocity_display = s.velocity_display;
     self.resource_name_display = s.resource_name_display;
@@ -411,6 +425,7 @@ impl WorldRenderer {
   /// Drop every accumulated screen-space label (start of frame).
   pub fn clear_text_overlays(&mut self) {
     self.text_overlays.clear();
+    self.icon_overlays.clear();
   }
 
   /// Queue a screen-space label at `screen_pos` (pixels, Y-down — already
@@ -512,6 +527,10 @@ impl WorldRenderer {
       if let Some(v) = read_vec3_member(ctx, &player, "velocity") {
         self.player.velocity = v;
       }
+      self.player_movement_state = player
+        .get_member(ctx, "movementState")
+        .and_then(|m| m.read_u32(ctx))
+        .and_then(trail::MovementState::from_raw);
       if let Some(lncs) = player.get_member(ctx, "lastNonCollidingState") {
         if let Some(v) = read_vec3_member(ctx, &lncs, "translation") {
           self.last_known_non_colliding_pos = v;
@@ -572,8 +591,8 @@ impl WorldRenderer {
       self.igt = Some(igt);
     }
     if self.position_trail_enabled {
-      if let Some(igt) = self.igt {
-        self.position_trail.record(igt, self.player.position);
+      if let (Some(igt), Some(state)) = (self.igt, self.player_movement_state) {
+        self.position_trail.record(igt, self.player.position, state);
       }
     } else {
       self.position_trail.clear();
@@ -717,6 +736,15 @@ impl WorldRenderer {
         }
       }
     }
+    if self.position_trail_enabled && self.position_trail_icons {
+      for (pos, icon) in self.position_trail.transitions() {
+        if let Some(s) = camera::project(pos, self.cam_view, self.cam_projection, self.cam_viewport)
+        {
+          let screen_pos = Vec2::new(s.x, self.cam_viewport[3] - s.y);
+          self.icon_overlays.push(IconOverlay { screen_pos, icon });
+        }
+      }
+    }
     self.morphball_failsafe = self.predict_morphball_failsafe(ctx);
     self.reposition_failsafe = self
       .reposition_failsafe_enabled
@@ -788,7 +816,7 @@ impl WorldRenderer {
 
     if self.position_trail_enabled {
       self.render_buff.set_transform(Mat4::IDENTITY);
-      for (a, b, color) in self.position_trail.segments() {
+      for (a, b, color) in self.position_trail.segments(self.position_trail_color) {
         self.render_buff.set_color(color);
         self.render_buff.add_line(a, b);
       }
