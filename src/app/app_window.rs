@@ -430,21 +430,21 @@ impl AppWindow {
     //
     // egui 0.36 has no context-level `TopBottomPanel`, so the bar is
     // a top-anchored `Area` + `Frame::menu`. The render-config menus live on
-    // `WorldRenderer::render_menu`; Attach + Tools are here.
+    // `WorldRenderer::render_view_menu` / `render_world_object_menus`.
     if defs_loaded {
       egui::Area::new(egui::Id::unique("menu_bar"))
         .fixed_pos(egui::pos2(0.0, 0.0))
         .show(egui_ctx, |ui| {
           egui::Frame::menu(ui.style()).show(ui, |ui| {
             egui::MenuBar::new().ui(ui, |ui| {
-              // Attach.
               let attached = fs.dolphin.get_attached_pid();
-              let attach_title = if attached > 0 {
+
+              let source_title = if attached > 0 {
                 format!("Attached ({attached})")
               } else {
-                "Detatched".to_string()
+                "Detached".to_string()
               };
-              ui.menu_button(attach_title, |ui| {
+              ui.menu_button(source_title, |ui| {
                 ui.menu_button("Attach", |ui| {
                   if ui.button("Refresh").clicked() {
                     results.menu_actions.push(MenuAction::RefreshPids);
@@ -457,52 +457,37 @@ impl AppWindow {
                   }
                 });
                 if ui
-                  .add_enabled(attached != 0, egui::Button::new("Detatch"))
+                  .add_enabled(attached != 0, egui::Button::new("Detach"))
                   .clicked()
                 {
                   results.menu_actions.push(MenuAction::Detach);
                 }
-                if ui.button("Load from file").clicked() {
+                if ui.button("Load from file…").clicked() {
                   results.menu_actions.push(MenuAction::LoadFromFile);
                 }
-              });
-
-              let version_title = match (*fs.version_override, fs.detected_version) {
-                (Some(v), _) => format!("{} (override)", v.id()),
-                (None, Some(v)) => v.id().to_string(),
-                (None, None) => format!("{}?", fs.version.id()),
-              };
-              ui.menu_button(version_title, |ui| {
-                let auto = match fs.detected_version {
-                  Some(v) => format!("Auto: {v}"),
-                  None => format!("Auto: not detected, using {}", fs.version),
-                };
-                ui.radio_value(fs.version_override, None, auto);
                 ui.separator();
-                for v in GameVersion::ALL {
-                  let label = if v.is_supported(Path::new(DEFS_DIR)) {
-                    v.to_string()
-                  } else {
-                    format!("{v} - no layouts")
+                ui.menu_button("Game version", |ui| {
+                  let auto = match fs.detected_version {
+                    Some(v) => format!("Auto: {v}"),
+                    None => format!("Auto: not detected, using {}", fs.version),
                   };
-                  ui.radio_value(fs.version_override, Some(v), label);
-                }
+                  ui.radio_value(fs.version_override, None, auto);
+                  ui.separator();
+                  for v in GameVersion::ALL {
+                    let label = if v.is_supported(Path::new(DEFS_DIR)) {
+                      v.to_string()
+                    } else {
+                      format!("{v} - no layouts")
+                    };
+                    ui.radio_value(fs.version_override, Some(v), label);
+                  }
+                });
               });
 
-              // Culling / Camera / Triggers / Actors.
-              self.world.render_menu(ui);
+              ui.menu_button("View", |ui| self.world.render_view_menu(ui));
 
-              // Tools.
-              ui.menu_button("Tools", |ui| {
-                if ui.button("Reload Definitions").clicked() {
-                  results.menu_actions.push(MenuAction::ReloadDefs);
-                }
-                ui.checkbox(fs.show_raw_data_view, "Raw Data View");
-                ui.checkbox(fs.show_patterned_window, "Patterned AI States");
-                ui.checkbox(
-                  &mut fs.inspector.exact_values,
-                  "Show exact floating point values",
-                );
+              ui.menu_button("Overlays", |ui| {
+                self.world.render_world_object_menus(ui);
                 ui.checkbox(
                   &mut self.world.tri_picker_enabled,
                   "Collision triangle picker",
@@ -511,6 +496,7 @@ impl AppWindow {
                   &mut self.world.reposition_failsafe_enabled,
                   "Collision reposition failsafe",
                 );
+                ui.separator();
                 ui.menu_button("Position trail (30s)", |ui| {
                   ui.checkbox(&mut self.world.position_trail_enabled, "Enabled");
                   ui.checkbox(&mut self.world.position_trail_icons, "State change icons");
@@ -526,7 +512,6 @@ impl AppWindow {
                   ui.label("Icon key");
                   icons::legend(ui);
                 });
-                ui.checkbox(&mut self.world.shot_path_enabled, "Beam shot path");
                 ui.menu_button("Velocity vector", |ui| {
                   let display = &mut self.world.velocity_display;
                   ui.radio_value(display, VelocityDisplay::Off, "Off");
@@ -537,27 +522,54 @@ impl AppWindow {
                     "Player-relative components",
                   );
                 });
+                ui.checkbox(&mut self.world.shot_path_enabled, "Beam shot path");
                 ui.menu_button("Loading status", |ui| {
                   let display = &mut self.world.resource_name_display;
                   ui.radio_value(display, ResourceNameDisplay::Disabled, "Disabled");
                   ui.radio_value(display, ResourceNameDisplay::Hash, "Hash");
                   ui.radio_value(display, ResourceNameDisplay::Path, "Path");
                 });
+              });
+
+              ui.menu_button("Windows", |ui| {
+                ui.checkbox(fs.show_raw_data_view, "Raw Data View");
+                ui.checkbox(fs.show_patterned_window, "Patterned AI States");
+                ui.checkbox(&mut fs.scripts.show_window, "Scripting");
+                ui.checkbox(&mut self.world.show_camera_hints, "Camera Hints");
+                ui.checkbox(
+                  &mut self.world.show_exact_camera_controls,
+                  "Camera Controls",
+                );
+              });
+
+              ui.menu_button("Settings", |ui| {
                 ui.menu_button("Frame limit", |ui| {
                   for limit in FrameLimit::ALL {
                     ui.radio_value(&mut results.frame_limit, limit, limit.label());
                   }
                 });
+                ui.checkbox(
+                  &mut fs.inspector.exact_values,
+                  "Show exact floating point values",
+                );
                 ui.separator();
-                ui.checkbox(&mut fs.scripts.show_window, "Scripting");
+                if ui.button("Reload Definitions").clicked() {
+                  results.menu_actions.push(MenuAction::ReloadDefs);
+                }
                 if ui.button("Reload Scripts").clicked() {
                   results.menu_actions.push(MenuAction::ReloadScripts);
                 }
               });
 
+              let version = match (*fs.version_override, fs.detected_version) {
+                (Some(v), _) => format!("{} (override)", v.id()),
+                (None, Some(v)) => v.id().to_string(),
+                (None, None) => format!("{}?", fs.version.id()),
+              };
               // FPS counter, pinned to the end of the toolbar.
               ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 ui.label(format!("{} FPS", self.fps_display));
+                ui.label(version);
               });
             });
           });

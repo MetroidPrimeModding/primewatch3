@@ -265,11 +265,10 @@ impl WorldRenderer {
     }
   }
 
-  /// The render-config half of `PrimeWatch::doMainMenu` — the Culling / Camera /
-  /// Triggers / Actors menus. Thin forwarder onto [`render_menu_bar`] so the
-  /// body stays testable without a `wgpu::Device`.
-  pub fn render_menu(&mut self, ui: &mut egui::Ui) {
-    render_menu_bar(
+  /// Contents of the View menu: Camera / Culling / Lighting & Shadow submenus.
+  /// Free functions underneath so the bodies stay testable without a `wgpu::Device`.
+  pub fn render_view_menu(&mut self, ui: &mut egui::Ui) {
+    render_view_menu_items(
       ui,
       &mut self.culling,
       &mut self.player_clip_config,
@@ -281,6 +280,13 @@ impl WorldRenderer {
       &mut self.manual_camera_speed,
       &mut self.show_exact_camera_controls,
       &mut self.show_camera_hints,
+    );
+  }
+
+  /// The Triggers / Actors submenus of the Overlays menu.
+  pub fn render_world_object_menus(&mut self, ui: &mut egui::Ui) {
+    render_world_object_menu_items(
+      ui,
       &mut self.trigger_render_config,
       &mut self.actor_render_config,
     );
@@ -298,7 +304,7 @@ impl WorldRenderer {
 }
 
 #[allow(clippy::too_many_arguments)]
-pub(crate) fn render_menu_bar(
+pub(crate) fn render_view_menu_items(
   ui: &mut egui::Ui,
   culling: &mut CullType,
   player_clip: &mut PlayerClipConfig,
@@ -310,8 +316,6 @@ pub(crate) fn render_menu_bar(
   manual_camera_speed: &mut f32,
   show_exact_camera_controls: &mut bool,
   show_camera_hints: &mut bool,
-  triggers: &mut TriggerRenderConfig,
-  actors: &mut ActorRenderConfig,
 ) {
   // Culling. Labels and value mapping are verbatim: "Show Front" selects `BACK`,
   // "Show Back" selects `FRONT`.
@@ -346,8 +350,7 @@ pub(crate) fn render_menu_bar(
     }
   });
 
-  // Lighting + Shadow
-  ui.menu_button("Lighting", |ui| {
+  ui.menu_button("Lighting & Shadow", |ui| {
     angle_slider_deg(ui, light_azimuth, -180.0..=180.0, "Azimuth");
     angle_slider_deg(ui, light_elevation, -90.0..=90.0, "Elevation");
 
@@ -418,7 +421,13 @@ pub(crate) fn render_menu_bar(
       ui.separator();
     }
   });
+}
 
+pub(crate) fn render_world_object_menu_items(
+  ui: &mut egui::Ui,
+  triggers: &mut TriggerRenderConfig,
+  actors: &mut ActorRenderConfig,
+) {
   // Triggers. `TOGGLE_MENU` -> `ui.checkbox`. Field order follows the struct
   // declaration order.
   ui.menu_button("Triggers", |ui| {
@@ -536,7 +545,7 @@ mod tests {
   use super::*;
 
   #[test]
-  fn render_menu_bar_type_checks_and_does_not_panic() {
+  fn render_menus_type_check_and_does_not_panic() {
     let mut culling = CullType::Back;
     let mut player_clip = PlayerClipConfig::default();
     let mut light_azimuth = 1.1_f32;
@@ -552,7 +561,7 @@ mod tests {
     let mut actors = ActorRenderConfig::default();
     // FollowPlayer path (orbit sub-group visible).
     egui::__run_test_ui(|ui| {
-      render_menu_bar(
+      render_view_menu_items(
         ui,
         &mut culling,
         &mut player_clip,
@@ -564,16 +573,15 @@ mod tests {
         &mut speed,
         &mut show_controls,
         &mut show_hints,
-        &mut triggers,
-        &mut actors,
       );
+      render_world_object_menu_items(ui, &mut triggers, &mut actors);
     });
     // Detached path (speed slider + controls toggle visible) + clip/shadow disabled.
     camera_mode = CameraMode::Detached;
     player_clip.enabled = false;
     shadow.enabled = false;
     egui::__run_test_ui(|ui| {
-      render_menu_bar(
+      render_view_menu_items(
         ui,
         &mut culling,
         &mut player_clip,
@@ -585,9 +593,8 @@ mod tests {
         &mut speed,
         &mut show_controls,
         &mut show_hints,
-        &mut triggers,
-        &mut actors,
       );
+      render_world_object_menu_items(ui, &mut triggers, &mut actors);
     });
   }
 
