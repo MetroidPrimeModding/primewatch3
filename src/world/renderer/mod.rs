@@ -22,6 +22,7 @@ mod camera;
 mod entities;
 mod gpu;
 mod shadow;
+mod shot_path;
 mod trail;
 mod ui;
 
@@ -66,6 +67,9 @@ fn read_vec3_member(ctx: &Ctx, parent: &GameInstance, name: &str) -> Option<Vec3
 /// Positions within this distance (world units) are treated as "the same"
 /// when checking whether the live `player` pose and the `lastNonCollidingState`
 /// pose have diverged — independent reads carry their own float error.
+/// How far (world units) the shot-path line extends when it hits nothing.
+const SHOT_PATH_LENGTH: f32 = 60.0;
+
 const PLAYER_DIVERGENCE_EPSILON: f32 = 0.05;
 
 /// Consecutive frames the live and safe positions must differ before the live
@@ -212,6 +216,9 @@ pub struct WorldRenderer {
   /// Tools menu.
   pub position_trail_enabled: bool,
   position_trail: trail::PositionTrail,
+  /// Whether the predicted beam-shot line is drawn. Toggled from the Tools menu.
+  pub shot_path_enabled: bool,
+  shot_ray: Option<shot_path::ShotRay>,
   pub velocity_display: VelocityDisplay,
 
   // --- GPU state ---
@@ -310,6 +317,8 @@ impl WorldRenderer {
       player_look_vec: Vec3::ZERO,
       position_trail_enabled: settings.position_trail_enabled,
       position_trail: trail::PositionTrail::default(),
+      shot_path_enabled: settings.shot_path_enabled,
+      shot_ray: None,
       velocity_display: settings.velocity_display,
       size,
       color,
@@ -354,6 +363,7 @@ impl WorldRenderer {
       tri_picker_enabled: self.tri_picker_enabled,
       reposition_failsafe_enabled: self.reposition_failsafe_enabled,
       position_trail_enabled: self.position_trail_enabled,
+      shot_path_enabled: self.shot_path_enabled,
       velocity_display: self.velocity_display,
       resource_name_display: self.resource_name_display,
     }
@@ -378,6 +388,7 @@ impl WorldRenderer {
     self.tri_picker_enabled = s.tri_picker_enabled;
     self.reposition_failsafe_enabled = s.reposition_failsafe_enabled;
     self.position_trail_enabled = s.position_trail_enabled;
+    self.shot_path_enabled = s.shot_path_enabled;
     self.velocity_display = s.velocity_display;
     self.resource_name_display = s.resource_name_display;
   }
@@ -613,6 +624,38 @@ impl WorldRenderer {
       );
     }
 
+    self.shot_ray = None;
+    if self.shot_path_enabled
+      && shot_path::supported(ctx.version)
+      && !self.player.is_morphed
+      && let Some(sm) = sm.as_ref()
+    {
+      let inputs = (|| {
+        let gun = sm
+          .get_member(ctx, "player")?
+          .get_member(ctx, "gun")
+          .filter(|g| g.address != 0)?;
+        let xf = |name: &str| read_as_transform(ctx, &gun.get_member(ctx, name)?);
+        Some(shot_path::ShotInputs {
+          gun_world: xf("gunWorldXf")?,
+          beam_local: xf("beamLocalXf")?,
+          elbow_world: xf("elbowWorldXf")?,
+          assist_aim: xf("assistAimXf")?,
+          point_blank: gun
+            .get_member(ctx, "pointBlankWorldSurface")?
+            .read_bool(ctx)?,
+          strike_cool_timer: gun.get_member(ctx, "gunStrikeCoolTimer")?.read_f32(ctx)?,
+          camera: self.game_cam.transform,
+          shake_offset: read_vec3_member(
+            ctx,
+            &sm.get_member(ctx, "cameraManager")?,
+            "shakeOffset",
+          )?,
+        })
+      })();
+      self.shot_ray = inputs.as_ref().and_then(shot_path::fire_ray);
+    }
+
     let now = std::time::Instant::now();
     let dt = self
       .last_update_time
@@ -749,6 +792,38 @@ impl WorldRenderer {
         self.render_buff.set_color(color);
         self.render_buff.add_line(a, b);
       }
+      self.render_buff.set_color([1.0, 1.0, 1.0, 1.0]);
+    }
+
+    if let Some(shot) = self.shot_ray {
+      // The collision meshes stand in for what the projectile would hit; it
+      // doesn't model actors or the projectile-passthrough material.
+      let ray = Ray {
+        origin: shot.origin,
+        dir: shot.dir,
+      };
+      let mut end_t = SHOT_PATH_LENGTH;
+      for mesh in self.mesh_by_mrea.values() {
+        if let Some(hit) = raycast_mesh(
+          mesh,
+          ray,
+          end_t,
+          &ray_trace::pass_everything,
+          ray_trace::TriCull::None,
+        ) {
+          end_t = end_t.min(hit.t);
+        }
+      }
+      let color = match shot.source {
+        shot_path::AimSource::Assist => [0.2, 1.0, 0.3, 1.0],
+        shot_path::AimSource::GunAnimation => [1.0, 0.25, 0.2, 1.0],
+        shot_path::AimSource::PointBlank => [1.0, 0.85, 0.2, 1.0],
+      };
+      self.render_buff.set_transform(Mat4::IDENTITY);
+      self.render_buff.set_color(color);
+      self
+        .render_buff
+        .add_line(shot.origin, shot.origin + shot.dir * end_t);
       self.render_buff.set_color([1.0, 1.0, 1.0, 1.0]);
     }
 

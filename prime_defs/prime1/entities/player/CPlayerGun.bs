@@ -1,4 +1,10 @@
 struct CPlayerGun {
     f32 bombFuseTime = mBombFuseTime
     CTransform transform = mXf
+    CTransform gunWorldXf = mGunWorldXf
+    CTransform beamLocalXf = mBeamLocalXf
+    CTransform elbowWorldXf = mElbowWorldXf
+    CTransform assistAimXf = mAssistAimXf
+    f32 gunStrikeCoolTimer = mGunStrikeCoolTimer
+    bool pointBlankWorldSurface = mPointBlankWorldSurface
 }

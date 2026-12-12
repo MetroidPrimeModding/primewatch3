@@ -252,6 +252,7 @@ pub struct WorldSettings {
   pub tri_picker_enabled: bool,
   pub reposition_failsafe_enabled: bool,
   pub position_trail_enabled: bool,
+  pub shot_path_enabled: bool,
   pub velocity_display: VelocityDisplay,
   pub resource_name_display: ResourceNameDisplay,
 }
@@ -276,6 +277,7 @@ impl Default for WorldSettings {
       tri_picker_enabled: false,
       reposition_failsafe_enabled: false,
       position_trail_enabled: true,
+      shot_path_enabled: false,
       velocity_display: VelocityDisplay::default(),
       resource_name_display: ResourceNameDisplay::default(),
     }

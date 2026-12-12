@@ -513,6 +513,7 @@ impl AppWindow {
                   &mut self.world.position_trail_enabled,
                   "Position trail (30s)",
                 );
+                ui.checkbox(&mut self.world.shot_path_enabled, "Beam shot path");
                 ui.menu_button("Velocity vector", |ui| {
                   let display = &mut self.world.velocity_display;
                   ui.radio_value(display, VelocityDisplay::Line, "Line");

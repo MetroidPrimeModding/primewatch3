@@ -1,5 +1,6 @@
 struct CCameraManager {
     i16 curCameraId = mCurCameraId
+    CVector3f shakeOffset = mShakeOffset
     rstl::vector<i16> cineCameras = mCineCameras
     *CFirstPersonCamera fpCamera = mFpCamera
     *CBallCamera ballCamera = mBallCamera
