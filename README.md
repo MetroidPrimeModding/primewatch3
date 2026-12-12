@@ -78,6 +78,11 @@ Start Dolphin, load Metroid Prime, and Prime Watch will attach on its own.
 
 ## Version History
 
+### 1.6.1
+- Reorganize the menu to significantly more sense
+- Projectile firing direction display (where the gun is pointed)
+- Option for showing jump states on the trail
+
 ### 1.6.0
 - Update dependencies
 - Now uses your system font rather than a built-in one
