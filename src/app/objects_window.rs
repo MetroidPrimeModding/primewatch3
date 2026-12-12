@@ -27,6 +27,7 @@ pub(super) fn render_objects_window(
   objects: &BTreeMap<TUniqueID, GameInstance>,
   editor_ids_to_watch: &mut Vec<WatchedEditorId>,
   show_active_in_table_only: &mut bool,
+  show_objects_window: &mut bool,
   table_hovered_uid: &mut u16,
   object_filter: &mut ObjectFilter,
   unknown_vtables: &mut BTreeSet<u32>,
@@ -61,114 +62,120 @@ pub(super) fn render_objects_window(
 
   let ordered: Vec<(&TUniqueID, &GameInstance)> = objects.iter().collect();
 
-  egui::Window::new("Objects").show(egui_ctx, |ui| {
-    ui.label(format!("Current object count: {}", objects.len()));
-
-    if ui
-      .button(format!("Copy unknowns ({})", unknown_vtables.len()))
-      .clicked()
-    {
-      let mut clip = String::new();
-      for vt in unknown_vtables.iter() {
-        clip.push_str(&format!("{{0x{vt:08x}, \"\"}},\n"));
-      }
-      ui.ctx().copy_text(clip);
-    }
-
-    // "List of types" 4-col table.
-    egui::CollapsingHeader::new("List of types").show(ui, |ui| {
-      egui::Grid::new("objects_vtables")
-        .striped(true)
-        .show(ui, |ui| {
-          ui.label("address");
-          ui.label("name");
-          ui.label("active");
-          ui.label("inactive");
-          ui.end_row();
-          for (&vtable, &(active, inactive)) in &vtables {
-            if ui
-              .selectable_label(false, format!("{vtable:08x}"))
-              .clicked()
-            {
-              ui.ctx().copy_text(format!("{{0x{vtable:08x}, \"\"}},"));
-            }
-            ui.label(ctx.vtable_class(vtable).unwrap_or("unknown"));
-            ui.label(active.to_string());
-            ui.label(inactive.to_string());
-            ui.end_row();
-          }
-        });
-    });
-
-    // Filter hint, filter box, "show active only".
-    ui.label("Editor ID: #38 Class: @CPlayer name: &name");
-    ui.label("(or just type what you're looking for)");
-    object_filter.ui(ui);
-    ui.checkbox(show_active_in_table_only, "Show active only");
-
-    // Reset before the table; row hover sets it.
+  // The window closure below is what clears the hover, so do it here when it won't run.
+  if !*show_objects_window {
     *table_hovered_uid = 0xFFFF;
+  }
+  egui::Window::new("Objects")
+    .open(show_objects_window)
+    .show(egui_ctx, |ui| {
+      ui.label(format!("Current object count: {}", objects.len()));
 
-    // The 5-col scrolling entity table.
-    egui::ScrollArea::vertical()
-      .max_height(400.0)
-      .auto_shrink([false, false])
-      .show(ui, |ui| {
-        egui::Grid::new("objects_entities")
+      if ui
+        .button(format!("Copy unknowns ({})", unknown_vtables.len()))
+        .clicked()
+      {
+        let mut clip = String::new();
+        for vt in unknown_vtables.iter() {
+          clip.push_str(&format!("{{0x{vt:08x}, \"\"}},\n"));
+        }
+        ui.ctx().copy_text(clip);
+      }
+
+      // "List of types" 4-col table.
+      egui::CollapsingHeader::new("List of types").show(ui, |ui| {
+        egui::Grid::new("objects_vtables")
           .striped(true)
           .show(ui, |ui| {
-            ui.label("class");
-            ui.label("editorID");
-            ui.label("uniqueID");
-            ui.label("active");
+            ui.label("address");
             ui.label("name");
+            ui.label("active");
+            ui.label("inactive");
             ui.end_row();
-
-            for (_, entity) in &ordered {
-              let active = entity.member(ctx, "active").read_bool(ctx).unwrap_or(false);
-              if *show_active_in_table_only && !active {
-                continue;
+            for (&vtable, &(active, inactive)) in &vtables {
+              if ui
+                .selectable_label(false, format!("{vtable:08x}"))
+                .clicked()
+              {
+                ui.ctx().copy_text(format!("{{0x{vtable:08x}, \"\"}},"));
               }
-              let uid = entity.member(ctx, "uniqueID").read_u16(ctx).unwrap_or(0);
-              let eid = entity.member(ctx, "editorID").read_u32(ctx).unwrap_or(0);
-              let name = entity
-                .member(ctx, "name")
-                .read_string(ctx)
-                .unwrap_or_default();
-
-              let probe = format!("#{eid:08x}#{eid:08}@{}&{}", entity.type_name, name);
-              if !object_filter.passes(&probe) {
-                continue;
-              }
-
-              let resp = ui.selectable_label(false, entity.type_name.as_ref());
-              if resp.clicked() {
-                if let Some(watch) = editor_ids_to_watch.iter_mut().find(|w| w.eid == eid) {
-                  watch.last_known_uid = uid;
-                  watch.type_name = entity.type_name.to_string();
-                } else {
-                  editor_ids_to_watch.push(WatchedEditorId {
-                    eid,
-                    last_known_uid: uid,
-                    type_name: entity.type_name.to_string(),
-                  });
-                }
-              }
-              if resp.hovered() {
-                *table_hovered_uid = uid;
-              }
-
-              ui.label(format!("{eid:08x}"));
-              ui.label(format!("{uid:04x}"));
-              ui.label(if active { "yes" } else { "no" });
-              ui.label(name);
+              ui.label(ctx.vtable_class(vtable).unwrap_or("unknown"));
+              ui.label(active.to_string());
+              ui.label(inactive.to_string());
               ui.end_row();
             }
           });
       });
 
-    ui.label(format!("tableHoveredUid: {}", *table_hovered_uid));
-  });
+      // Filter hint, filter box, "show active only".
+      ui.label("Editor ID: #38 Class: @CPlayer name: &name");
+      ui.label("(or just type what you're looking for)");
+      object_filter.ui(ui);
+      ui.checkbox(show_active_in_table_only, "Show active only");
+
+      // Reset before the table; row hover sets it.
+      *table_hovered_uid = 0xFFFF;
+
+      // The 5-col scrolling entity table.
+      egui::ScrollArea::vertical()
+        .max_height(400.0)
+        .auto_shrink([false, false])
+        .show(ui, |ui| {
+          egui::Grid::new("objects_entities")
+            .striped(true)
+            .show(ui, |ui| {
+              ui.label("class");
+              ui.label("editorID");
+              ui.label("uniqueID");
+              ui.label("active");
+              ui.label("name");
+              ui.end_row();
+
+              for (_, entity) in &ordered {
+                let active = entity.member(ctx, "active").read_bool(ctx).unwrap_or(false);
+                if *show_active_in_table_only && !active {
+                  continue;
+                }
+                let uid = entity.member(ctx, "uniqueID").read_u16(ctx).unwrap_or(0);
+                let eid = entity.member(ctx, "editorID").read_u32(ctx).unwrap_or(0);
+                let name = entity
+                  .member(ctx, "name")
+                  .read_string(ctx)
+                  .unwrap_or_default();
+
+                let probe = format!("#{eid:08x}#{eid:08}@{}&{}", entity.type_name, name);
+                if !object_filter.passes(&probe) {
+                  continue;
+                }
+
+                let resp = ui.selectable_label(false, entity.type_name.as_ref());
+                if resp.clicked() {
+                  if let Some(watch) = editor_ids_to_watch.iter_mut().find(|w| w.eid == eid) {
+                    watch.last_known_uid = uid;
+                    watch.type_name = entity.type_name.to_string();
+                  } else {
+                    editor_ids_to_watch.push(WatchedEditorId {
+                      eid,
+                      last_known_uid: uid,
+                      type_name: entity.type_name.to_string(),
+                    });
+                  }
+                }
+                if resp.hovered() {
+                  *table_hovered_uid = uid;
+                }
+
+                ui.label(format!("{eid:08x}"));
+                ui.label(format!("{uid:04x}"));
+                ui.label(if active { "yes" } else { "no" });
+                ui.label(name);
+                ui.end_row();
+              }
+            });
+        });
+
+      ui.label(format!("tableHoveredUid: {}", *table_hovered_uid));
+    });
 
   // One window per watched editor ID. Index-based loop so a window closing
   // (removing its entry) can't skip or panic on the next.

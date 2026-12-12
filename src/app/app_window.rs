@@ -532,6 +532,8 @@ impl AppWindow {
               });
 
               ui.menu_button("Windows", |ui| {
+                ui.checkbox(fs.show_globals_window, "Globals");
+                ui.checkbox(fs.show_objects_window, "Objects");
                 ui.checkbox(fs.show_raw_data_view, "Raw Data View");
                 ui.checkbox(fs.show_patterned_window, "Patterned AI States");
                 ui.checkbox(&mut fs.scripts.show_window, "Scripting");
@@ -690,24 +692,28 @@ impl AppWindow {
 
     // --- globals inspector --------------- -------------------------
     if let Some(ctx) = ctx.as_ref() {
-      egui::Window::new("globals").show(egui_ctx, |ui| {
-        egui::ScrollArea::vertical()
-          .auto_shrink([false, true])
-          .show(ui, |ui| {
-            if let Some(sm) = get_state_manager(ctx) {
-              fs.inspector.render(ui, ctx, "g_stateManager", &sm, true);
-            }
-            if let Some(main) = get_main(ctx) {
-              fs.inspector.render(ui, ctx, "g_main", &main, true);
-            }
-            if let Some(mc) = get_memory_card(ctx) {
-              fs.inspector.render(ui, ctx, "gp_MemoryCard", &mc, true);
-            }
-            if let Some(tp) = get_tweak_player(ctx) {
-              fs.inspector.render(ui, ctx, "gp_TweakPlayer", &tp, true);
-            }
-          });
-      });
+      let mut globals_open = *fs.show_globals_window;
+      egui::Window::new("globals")
+        .open(&mut globals_open)
+        .show(egui_ctx, |ui| {
+          egui::ScrollArea::vertical()
+            .auto_shrink([false, true])
+            .show(ui, |ui| {
+              if let Some(sm) = get_state_manager(ctx) {
+                fs.inspector.render(ui, ctx, "g_stateManager", &sm, true);
+              }
+              if let Some(main) = get_main(ctx) {
+                fs.inspector.render(ui, ctx, "g_main", &main, true);
+              }
+              if let Some(mc) = get_memory_card(ctx) {
+                fs.inspector.render(ui, ctx, "gp_MemoryCard", &mc, true);
+              }
+              if let Some(tp) = get_tweak_player(ctx) {
+                fs.inspector.render(ui, ctx, "gp_TweakPlayer", &tp, true);
+              }
+            });
+        });
+      *fs.show_globals_window = globals_open;
 
       // --- Objects window + per-editor-ID watch windows --------------
       render_objects_window(
@@ -717,6 +723,7 @@ impl AppWindow {
         fs.objects,
         &mut *fs.editor_ids_to_watch,
         &mut *fs.show_active_in_table_only,
+        &mut *fs.show_objects_window,
         &mut *fs.table_hovered_uid,
         &mut *fs.object_filter,
         &mut *fs.unknown_vtables,
