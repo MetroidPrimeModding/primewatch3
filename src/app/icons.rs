@@ -14,6 +14,8 @@ struct Icon {
 }
 
 fn icon(state: MovementState) -> Icon {
+  // icons from https://coolicons.cool/
+  // because they're MIT and cool
   match state {
     MovementState::OnGround => Icon {
       uri: "bytes://icon/on-ground.svg",
