@@ -78,6 +78,9 @@ Start Dolphin, load Metroid Prime, and Prime Watch will attach on its own.
 
 ## Version History
 
+### 1.6.2
+- Shadows now show on backfacing collision
+
 ### 1.6.1
 - Reorganize the menu to significantly more sense
 - Projectile firing direction display (where the gun is pointed)

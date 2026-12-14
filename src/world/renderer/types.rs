@@ -203,8 +203,8 @@ impl Default for PlayerClipConfig {
 #[serde(default)]
 pub struct ShadowConfig {
   pub enabled: bool,
-  /// How much direct light the shadow blocks: `0.0` = no darkening, `1.0` =
-  /// shadowed fragments fall back to ambient-only lighting.
+  /// How much light the shadow blocks: `0.0` = no darkening, `1.0` = shadowed
+  /// fragments are black.
   pub strength: f32,
   /// Light-space NDC depth bias, to avoid self-shadowing acne on the caster's
   /// own silhouette edge.
@@ -230,7 +230,7 @@ impl Default for ShadowConfig {
   fn default() -> Self {
     Self {
       enabled: true,
-      strength: 0.6,
+      strength: 0.35,
       bias: 0.0015,
       half_extent: 2.5,
       independent_angle: true,

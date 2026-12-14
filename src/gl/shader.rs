@@ -38,7 +38,7 @@ pub struct WorldUniforms {
   /// position in `WorldRenderer::render`, independent of the main camera.
   pub light_view_proj: Mat4,
   /// `fs_mesh` shadow tuning, from `ShadowConfig`: `x` = strength (how much
-  /// direct light a shadowed fragment loses), `y` = depth bias, `z` = feature
+  /// light a shadowed fragment loses), `y` = depth bias, `z` = feature
   /// enabled (`1.0` / `0.0`), `w` reserved.
   pub shadow_params: Vec4,
 }
@@ -57,7 +57,7 @@ impl Default for WorldUniforms {
       clip_params: Vec4::new(1.5, 2.0, 1.0, 1.0),
       clip_params2: Vec4::ZERO,
       light_view_proj: ident,
-      shadow_params: Vec4::new(0.6, 0.0015, 0.0, 0.0),
+      shadow_params: Vec4::new(0.35, 0.0015, 0.0, 0.0),
     }
   }
 }
@@ -275,8 +275,9 @@ fn fs_mesh(in: VsOut) -> @location(0) vec4<f32> {
   }
   // Player shadow -- only applied to world geometry (`player_pos.w != 0`),
   // never to the player/ghost models themselves (drawn with `bind_group_noclip`,
-  // which zeroes `player_pos.w`). Darkens direct light only; ambient is
-  // untouched so shadowed ground never goes fully black.
+  // which zeroes `player_pos.w`). Scales the whole lit colour rather than just
+  // the direct light: surfaces facing away from the light have no direct light,
+  // and need to show the shadow too.
   var shadow = 1.0;
   if (u.player_pos.w != 0.0 && u.shadow_params.z != 0.0) {
     shadow = player_shadow_factor(in.frag_pos);
@@ -285,11 +286,11 @@ fn fs_mesh(in: VsOut) -> @location(0) vec4<f32> {
   let light_color = vec3<f32>(1.0, 1.0, 1.0);
   let ambient = 0.7 * light_color;
   let diff = max(dot(in.normal, u.light_dir), 0.0);
-  let diffuse = diff * light_color * 0.5 * shadow;
+  let diffuse = diff * light_color * 0.5;
   let reflect_dir = reflect(-u.light_dir, in.normal);
   let spec = pow(max(dot(frag_dir, reflect_dir), 0.0), 256.0);
-  let specular = 0.2 * spec * light_color * shadow;
-  let lit = vec4<f32>(ambient + diffuse + specular, 1.0) * in.color;
+  let specular = 0.2 * spec * light_color;
+  let lit = vec4<f32>((ambient + diffuse + specular) * shadow, 1.0) * in.color;
   return lit;
 }
 
@@ -324,7 +325,7 @@ impl WorldUniforms {
       clip_params: Vec4::new(1.5, 2.0, 1.0, 1.0),
       clip_params2: Vec4::ZERO,
       light_view_proj: Mat4::IDENTITY,
-      shadow_params: Vec4::new(0.6, 0.0015, 0.0, 0.0),
+      shadow_params: Vec4::new(0.35, 0.0015, 0.0, 0.0),
     }
   }
 }
