@@ -28,12 +28,19 @@ fn configs() -> Vec<Config> {
   let mut out = Vec::new();
   for page_size in [256, 1024, 4096] {
     for shuffle in [false, true] {
-      for (chunk_frames, adaptive) in [(1, false), (7, false), (25, true), (1000, true)] {
+      for (chunk_frames, group_frames, budget) in [
+        (1, 1, 0),
+        (7, 3, 0),
+        (25, 4, 20 * 4096),
+        (1000, 30, 0),
+        (50, 1, 0),
+      ] {
         let mut c = Config::new(MEM);
         c.page_size = page_size;
         c.shuffle = shuffle;
         c.chunk_frames = chunk_frames;
-        c.adaptive_chunks = adaptive;
+        c.group_frames = group_frames;
+        c.max_chain_bytes = budget;
         out.push(c);
       }
     }
@@ -135,4 +142,43 @@ fn rawcap_roundtrip() {
     assert!(&buf == f);
   }
   assert_eq!(r.next_frame(&mut buf).unwrap(), None);
+}
+
+#[test]
+fn excluded_ranges_read_back_as_zero_and_dont_disturb_neighbours() {
+  let src = frames(40);
+  // Unaligned on both ends so partial pages are exercised, plus one whole-page span.
+  let excluded = [1000..5003, 70_000..71_024, MEM - 7..MEM];
+  for page_size in [256, 1024, 4096] {
+    for shuffle in [false, true] {
+      let mut cfg = Config::new(MEM);
+      cfg.page_size = page_size;
+      cfg.shuffle = shuffle;
+      cfg.chunk_frames = 13;
+      cfg.group_frames = 5;
+      cfg.exclude = excluded.to_vec();
+      let mut r = Reader::open(Cursor::new(record(cfg, &src))).unwrap();
+      assert_eq!(r.config().exclude.len(), 3);
+      for (i, f) in src.iter().enumerate() {
+        let mut want = f.clone();
+        for e in &excluded {
+          want[e.clone()].fill(0);
+        }
+        assert!(
+          r.seek(i as u64).unwrap() == &want[..],
+          "frame {i} page {page_size}"
+        );
+      }
+    }
+  }
+}
+
+#[test]
+fn excluding_a_noisy_region_shrinks_the_stream() {
+  let src = frames(60);
+  let plain = record(Config::new(MEM), &src).len();
+  let mut cfg = Config::new(MEM);
+  // synth's particle region (last 8 KiB) changes every frame
+  cfg.exclude = vec![MEM - 8 * 1024..MEM];
+  assert!(record(cfg, &src).len() < plain);
 }

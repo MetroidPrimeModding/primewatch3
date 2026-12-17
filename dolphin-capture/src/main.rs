@@ -2,13 +2,17 @@
 //! capture discover [--pid N] [--seconds 3]
 //! capture record --out FILE [--addr 0x80xxxxxx] [--format raw|delta] [--frames N] [--seconds N]
 //!                [--pid N] [--threads N] [--level N]
-//!                [--page-size N] [--chunk-frames N] [--no-shuffle]     (delta only)
+//!                [--page-size N] [--chunk-frames N] [--group-frames N] [--budget MULT]
+//!                [--shuffle] [--keep-render] [--exclude ADDR:LEN]...   (delta only)
 //! ```
 //! With `-- CMD ARGS...` (last), `record` spawns Dolphin itself, attaches as soon as its CPU
 //! thread exists, and terminates it when the capture ends.
 //!
 //! Without `--addr` the Prime 1 revision is detected from memory and its
 //! `CGraphics::mFrameCounter` is used.
+//!
+//! By default `delta` leaves out the GX FIFO and skinning scratch buffers (they read back as
+//! zeros); `--keep-render` records them.
 //!
 //! `raw` writes a `memstream::rawcap` file (every frame zstd'd independently, in parallel);
 //! `delta` writes the final paged XOR-delta stream directly.
@@ -66,6 +70,11 @@ mod linux {
     page_size: Option<usize>,
     chunk_frames: Option<usize>,
     no_shuffle: bool,
+    shuffle: bool,
+    keep_render: bool,
+    group_frames: Option<usize>,
+    budget: Option<usize>,
+    exclude: Vec<(u32, u32)>,
     discover_seconds: Option<f64>,
     cmd: Vec<String>,
   }
@@ -98,6 +107,21 @@ mod linux {
         "--page-size" => a.page_size = val()?.parse().ok(),
         "--chunk-frames" => a.chunk_frames = val()?.parse().ok(),
         "--no-shuffle" => a.no_shuffle = true,
+        "--shuffle" => a.shuffle = true,
+        "--keep-render" => a.keep_render = true,
+        "--group-frames" => a.group_frames = val()?.parse().ok(),
+        "--budget" => a.budget = val()?.parse().ok(),
+        "--exclude" => {
+          let v = val()?;
+          let (addr, len) = v
+            .split_once(':')
+            .ok_or_else(|| bad("--exclude ADDR:LEN".into()))?;
+          let hex = |s: &str| u32::from_str_radix(s.trim_start_matches("0x"), 16).ok();
+          let (addr, len) = hex(addr)
+            .zip(hex(len))
+            .ok_or_else(|| bad("--exclude takes hex".into()))?;
+          a.exclude.push((addr, len));
+        }
         other => return Err(bad(format!("unknown argument {other}"))),
       }
     }
@@ -175,10 +199,32 @@ mod linux {
 
     let consumer: thread::JoinHandle<io::Result<()>> = if a.delta {
       let mut cfg = Config::new(mem_size);
-      cfg.page_size = a.page_size.unwrap_or(1024);
-      cfg.chunk_frames = a.chunk_frames.unwrap_or(300);
-      cfg.zstd_level = a.level.unwrap_or(3);
-      cfg.shuffle = !a.no_shuffle;
+      cfg.page_size = a.page_size.unwrap_or(cfg.page_size);
+      cfg.chunk_frames = a.chunk_frames.unwrap_or(cfg.chunk_frames);
+      cfg.group_frames = a.group_frames.unwrap_or(cfg.group_frames);
+      cfg.max_chain_bytes = a.budget.unwrap_or(0) * mem_size;
+      cfg.zstd_level = a.level.unwrap_or(cfg.zstd_level);
+      cfg.shuffle = a.shuffle;
+      let mut ranges = a.exclude.clone();
+      if !a.keep_render {
+        match driver.version() {
+          Some(v) => {
+            eprintln!(
+              "excluding render scratch for {} (use --keep-render to record it)",
+              v.id
+            );
+            ranges.extend_from_slice(v.render_buffers);
+          }
+          None => eprintln!("warning: revision not recognised, recording the render buffers"),
+        }
+      }
+      cfg.exclude = ranges
+        .iter()
+        .map(|&(addr, len)| {
+          let start = (addr & 0x7FFF_FFFF) as usize;
+          start..(start + len as usize).min(mem_size)
+        })
+        .collect();
       let mut rec = Recorder::new(file, cfg)?;
       thread::spawn(move || {
         for job in job_rx {

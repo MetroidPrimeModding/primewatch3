@@ -5,7 +5,10 @@
 //! memstream-bench --stream rec.mstrm       (re-encode an existing delta stream)
 //! memstream-bench --synthetic [--frames 600] [--mem-size 0x1800000] [--base mem1.raw]
 //!                 [--write-capture out.msraw]
-//! common: --adaptive on|off|both  --pages 256,1024,4096  --chunks 120,300,600  --levels 3  --shuffle on|off|both
+//! sweeps (comma lists): --pages 256  --chunks 300  --groups 30  --budgets 0  --levels 3
+//!   --shuffle on|off|both  --long on|off
+//! --budgets are max chain bytes as multiples of mem_size (0 = unlimited)
+//! --exclude ADDR:LEN[,ADDR:LEN...]   guest addresses (0x80...), hex; read back as zeros
 //! ```
 //! The source is re-read for every configuration, so captures larger than RAM are fine.
 
@@ -127,12 +130,14 @@ fn main() {
   let mut mem_size = 0x1800000;
   let mut base = None;
   let mut write_capture = None;
-  let mut pages = vec![256, 1024, 4096];
-  let mut chunks = vec![120, 300, 600];
+  let mut pages = vec![256];
+  let mut chunks = vec![600];
+  let mut groups = vec![15];
+  let mut budgets = vec![0];
   let mut levels = vec![3];
-  let mut shuffles = vec![false, true];
-  let mut adaptives = vec![true];
-  let mut longs = vec![false];
+  let mut shuffles = vec![false];
+  let mut long = false;
+  let mut exclude: Vec<std::ops::Range<usize>> = Vec::new();
 
   let mut it = args.iter();
   while let Some(a) = it.next() {
@@ -151,13 +156,15 @@ fn main() {
       "--write-capture" => write_capture = Some(val()),
       "--pages" => pages = list(&val()),
       "--chunks" => chunks = list(&val()),
+      "--groups" => groups = list(&val()),
+      "--budgets" => budgets = list(&val()),
       "--levels" => levels = list(&val()),
-      "--long" => longs = vec![val() == "on"],
-      "--adaptive" => {
-        adaptives = match val().as_str() {
-          "on" => vec![true],
-          "off" => vec![false],
-          _ => vec![false, true],
+      "--long" => long = val() == "on",
+      "--exclude" => {
+        for r in val().split(',') {
+          let (a, l) = r.split_once(':').expect("ADDR:LEN");
+          let start = parse_num(a) & 0x7FFF_FFFF;
+          exclude.push(start..start + parse_num(l));
         }
       }
       "--shuffle" => {
@@ -201,17 +208,19 @@ fn main() {
   }
 
   println!(
-    "{:>6} {:>4} {:>6} {:>5} {:>3} {:>4} | {:>9} {:>7} {:>9} {:>7} {:>6} | {:>8} {:>8} {:>8}",
+    "{:>5} {:>4} {:>5} {:>5} {:>4} {:>3} {:>4} | {:>8} {:>7} {:>8} {:>6} {:>7} {:>6} | {:>7} {:>7} {:>7}",
     "page",
     "shuf",
     "chunk",
-    "adapt",
+    "group",
+    "budg",
     "lvl",
     "long",
     "MiB",
     "ratio",
     "B/frame",
     "meta",
+    "keyfrm",
     "chunks",
     "rec ms",
     "scan ms",
@@ -222,15 +231,19 @@ fn main() {
     for &shuffle in &shuffles {
       for &page_size in &pages {
         for &chunk_frames in &chunks {
-          for &adaptive in &adaptives {
-            let mut cfg = Config::new(mem_size);
-            cfg.adaptive_chunks = adaptive;
-            cfg.long_window = longs[0];
-            cfg.page_size = page_size;
-            cfg.chunk_frames = chunk_frames;
-            cfg.zstd_level = level as i32;
-            cfg.shuffle = shuffle;
-            run(&source, cfg);
+          for &group_frames in &groups {
+            for &budget in &budgets {
+              let mut cfg = Config::new(mem_size);
+              cfg.page_size = page_size;
+              cfg.chunk_frames = chunk_frames;
+              cfg.group_frames = group_frames;
+              cfg.max_chain_bytes = budget * mem_size;
+              cfg.zstd_level = level as i32;
+              cfg.shuffle = shuffle;
+              cfg.long_window = long;
+              cfg.exclude = exclude.clone();
+              run(&source, cfg, budget);
+            }
           }
         }
       }
@@ -238,7 +251,7 @@ fn main() {
   }
 }
 
-fn run(source: &Source, cfg: Config) {
+fn run(source: &Source, cfg: Config, budget: usize) {
   let mem_size = cfg.mem_size;
   let mut rec = Recorder::new(Vec::new(), cfg.clone()).unwrap();
   let mut it = source.iter();
@@ -251,20 +264,25 @@ fn run(source: &Source, cfg: Config) {
     rec_time += t.elapsed();
     n += 1;
   }
-  let (meta_bytes, _) = rec.compressed_split();
-  let n_chunks = rec.chunk_count() + 1;
   let t = Instant::now();
+  let before = rec.stats();
   let file = rec.finish().unwrap();
   rec_time += t.elapsed();
+  // finish() flushes the last chunk after we sampled the stats, so this undercounts by one chunk.
+  let stats = before;
 
   let mut reader = Reader::open(Cursor::new(&file)).unwrap();
 
-  // Verify a sample of frames against the source, and time a full forward scan.
+  // Verify a sample of frames against the (masked) source, and time a full forward scan.
+  let exclusions = cfg.normalized_exclusions();
   let stride = (n / 16).max(1);
   let mut it = source.iter();
   let mut i = 0u64;
   while it.next(&mut buf).is_some() {
     if i.is_multiple_of(stride) || i == n - 1 {
+      for r in &exclusions {
+        buf[r.clone()].fill(0);
+      }
       assert!(
         reader.seek(i).unwrap() == &buf[..],
         "MISMATCH at frame {i} with {cfg:?}"
@@ -291,19 +309,22 @@ fn run(source: &Source, cfg: Config) {
   let seek = t.elapsed();
 
   let raw = n as f64 * mem_size as f64;
+  let mib = |b: u64| b as f64 / 1048576.0;
   println!(
-    "{:>6} {:>4} {:>6} {:>5} {:>3} {:>4} | {:>9.2} {:>6.1}x {:>9.0} {:>7.1} {:>6} | {:>8.2} {:>8.2} {:>8.2}",
+    "{:>5} {:>4} {:>5} {:>5} {:>4} {:>3} {:>4} | {:>8.2} {:>6.1}x {:>8.0} {:>6.1} {:>7.1} {:>6} | {:>7.2} {:>7.2} {:>7.2}",
     cfg.page_size,
     if cfg.shuffle { "on" } else { "off" },
     cfg.chunk_frames,
-    if cfg.adaptive_chunks { "on" } else { "off" },
+    cfg.group_frames,
+    budget,
     cfg.zstd_level,
     if cfg.long_window { "on" } else { "off" },
-    file.len() as f64 / 1048576.0,
+    mib(file.len() as u64),
     raw / file.len() as f64,
     file.len() as f64 / n as f64,
-    meta_bytes as f64 / 1048576.0,
-    n_chunks,
+    mib(stats.meta),
+    mib(stats.keyframes),
+    stats.chunks + 1,
     rec_time.as_secs_f64() * 1e3 / n as f64,
     scan.as_secs_f64() * 1e3 / n as f64,
     seek.as_secs_f64() * 1e3 / seeks as f64,

@@ -150,6 +150,7 @@ pub struct WatchpointDriver {
   shm: Shm,
   tid: i32,
   counter_off: usize,
+  version: Option<&'static crate::versions::Version>,
   stopped: bool,
   pending_sig: i32,
 }
@@ -209,10 +210,12 @@ impl WatchpointDriver {
     }
     pt(libc::PTRACE_INTERRUPT, tid, 0, 0);
     wait(tid, false)?;
+    let version = crate::versions::detect(shm.mem1());
     let mut d = Self {
       shm,
       tid,
       counter_off: off,
+      version,
       stopped: true,
       pending_sig: 0,
     };
@@ -270,6 +273,11 @@ impl WatchpointDriver {
         Err(_) => std::thread::sleep(std::time::Duration::from_millis(2)),
       }
     }
+  }
+
+  /// The Prime 1 revision detected from memory at attach time, if recognised.
+  pub fn version(&self) -> Option<&'static crate::versions::Version> {
+    self.version
   }
 
   fn resume(&mut self, sig: i32) {

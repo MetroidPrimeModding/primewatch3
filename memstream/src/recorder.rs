@@ -2,32 +2,99 @@ use crate::format::*;
 use crate::varint;
 use std::io::{self, Write};
 
+/// Compressed bytes written so far, by kind (excludes the chunk being built).
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Stats {
+  pub meta: u64,
+  pub keyframes: u64,
+  pub deltas: u64,
+  pub chunks: u64,
+}
+
+/// Per-page handling of excluded ranges.
+#[derive(Clone, Copy)]
+enum PageKind {
+  Normal,
+  /// Entirely excluded: never recorded.
+  Skipped,
+  /// Partly excluded: compared and stored with the excluded bytes zeroed. Index into
+  /// `Recorder::partials`.
+  Partial(usize),
+}
+
+struct Partial {
+  page: usize,
+  /// Excluded byte ranges relative to the page start.
+  zero: Vec<std::ops::Range<usize>>,
+  scratch: Vec<u8>,
+}
+
 pub struct Recorder<W: Write> {
   w: W,
   cfg: Config,
+  excluded: Vec<std::ops::Range<usize>>,
+  kinds: Vec<PageKind>,
+  partials: Vec<Partial>,
+  /// Previous frame with excluded bytes zeroed.
   prev: Vec<u8>,
   meta: Vec<u8>,
-  data: Vec<u8>,
+  group_buf: Vec<u8>,
+  key_comp: Vec<u8>,
+  groups: Vec<(u32, Vec<u8>)>,
   page_scratch: Vec<u8>,
   changed: Vec<u32>,
   frames_in_chunk: usize,
-  delta_bytes: usize,
+  deltas_in_group: usize,
+  chain_bytes: usize,
   last_frame_no: i64,
   index: Vec<(u64, u32)>,
   offset: u64,
   total_frames: u64,
-  meta_comp_bytes: u64,
-  data_comp_bytes: u64,
+  stats: Stats,
   compressor: zstd::bulk::Compressor<'static>,
 }
 
 impl<W: Write> Recorder<W> {
   pub fn new(mut w: W, cfg: Config) -> io::Result<Self> {
     cfg.validate()?;
+    let excluded = cfg.normalized_exclusions();
     w.write_all(MAGIC)?;
     w.write_all(&(cfg.mem_size as u64).to_le_bytes())?;
     w.write_all(&(cfg.page_size as u32).to_le_bytes())?;
-    w.write_all(&[cfg.shuffle as u8, 0, 0, 0])?;
+    w.write_all(&[cfg.shuffle as u8, 0])?;
+    w.write_all(&(cfg.group_frames as u16).to_le_bytes())?;
+    w.write_all(&(excluded.len() as u32).to_le_bytes())?;
+    for r in &excluded {
+      w.write_all(&(r.start as u64).to_le_bytes())?;
+      w.write_all(&(r.end as u64).to_le_bytes())?;
+    }
+
+    let ps = cfg.page_size;
+    let mut kinds = vec![PageKind::Normal; cfg.mem_size / ps];
+    let mut partials: Vec<Partial> = Vec::new();
+    for r in &excluded {
+      for page in r.start / ps..r.end.div_ceil(ps) {
+        let (p0, p1) = (page * ps, (page + 1) * ps);
+        let (a, b) = (r.start.max(p0), r.end.min(p1));
+        if a == p0 && b == p1 {
+          kinds[page] = PageKind::Skipped;
+          continue;
+        }
+        let rel = a - p0..b - p0;
+        match kinds[page] {
+          PageKind::Partial(i) => partials[i].zero.push(rel),
+          _ => {
+            kinds[page] = PageKind::Partial(partials.len());
+            partials.push(Partial {
+              page,
+              zero: vec![rel],
+              scratch: vec![0; ps],
+            });
+          }
+        }
+      }
+    }
+
     let mut compressor = zstd::bulk::Compressor::new(cfg.zstd_level)?;
     if cfg.long_window {
       compressor.set_parameter(zstd::zstd_safe::CParameter::WindowLog(27))?;
@@ -38,20 +105,25 @@ impl<W: Write> Recorder<W> {
     Ok(Self {
       compressor,
       prev: vec![0; cfg.mem_size],
-      page_scratch: vec![0; cfg.page_size],
+      page_scratch: vec![0; ps],
+      offset: cfg.header_len(),
       w,
+      excluded,
+      kinds,
+      partials,
       cfg,
       meta: Vec::new(),
-      data: Vec::new(),
+      group_buf: Vec::new(),
+      key_comp: Vec::new(),
+      groups: Vec::new(),
       changed: Vec::new(),
       frames_in_chunk: 0,
-      delta_bytes: 0,
+      deltas_in_group: 0,
+      chain_bytes: 0,
       last_frame_no: 0,
       index: Vec::new(),
-      offset: HEADER_LEN,
       total_frames: 0,
-      meta_comp_bytes: 0,
-      data_comp_bytes: 0,
+      stats: Stats::default(),
     })
   }
 
@@ -59,13 +131,8 @@ impl<W: Write> Recorder<W> {
     self.total_frames
   }
 
-  pub fn chunk_count(&self) -> usize {
-    self.index.len()
-  }
-
-  /// Compressed (metadata, page data incl. keyframes) bytes written so far.
-  pub fn compressed_split(&self) -> (u64, u64) {
-    (self.meta_comp_bytes, self.data_comp_bytes)
+  pub fn stats(&self) -> Stats {
+    self.stats
   }
 
   /// Compressed bytes written so far (excludes the chunk currently being built).
@@ -88,46 +155,64 @@ impl<W: Write> Recorder<W> {
     self.last_frame_no = frame_no as i64;
 
     if self.frames_in_chunk == 0 {
-      self.write_keyframe(mem);
+      self.write_keyframe(mem)?;
     } else {
-      self.write_delta(mem);
+      self.write_delta(mem)?;
     }
     self.frames_in_chunk += 1;
     self.total_frames += 1;
 
     let full = self.frames_in_chunk >= self.cfg.chunk_frames
-      || (self.cfg.adaptive_chunks && self.delta_bytes >= self.cfg.mem_size);
+      || (self.cfg.max_chain_bytes > 0 && self.chain_bytes >= self.cfg.max_chain_bytes);
     if full {
       self.flush_chunk()?;
     }
     Ok(())
   }
 
-  fn write_keyframe(&mut self, mem: &[u8]) {
+  fn write_keyframe(&mut self, mem: &[u8]) -> io::Result<()> {
     self.prev.copy_from_slice(mem);
+    for r in &self.excluded {
+      self.prev[r.clone()].fill(0);
+    }
     let ps = self.cfg.page_size;
-    if self.cfg.shuffle {
-      let start = self.data.len();
-      self.data.resize(start + mem.len(), 0);
-      for (src, dst) in mem
-        .chunks_exact(ps)
-        .zip(self.data[start..].chunks_exact_mut(ps))
-      {
+    let raw = if self.cfg.shuffle {
+      let mut out = vec![0u8; mem.len()];
+      for (src, dst) in self.prev.chunks_exact(ps).zip(out.chunks_exact_mut(ps)) {
         shuffle4(src, dst);
       }
+      out
     } else {
-      self.data.extend_from_slice(mem);
+      std::mem::take(&mut self.prev)
+    };
+    self.key_comp = self.compressor.compress(&raw)?;
+    if self.cfg.shuffle {
+      // `prev` was left intact; `raw` is the shuffled copy.
+    } else {
+      self.prev = raw;
     }
+    self.deltas_in_group = 0;
+    self.chain_bytes = 0;
+    Ok(())
   }
 
-  fn write_delta(&mut self, mem: &[u8]) {
+  fn write_delta(&mut self, mem: &[u8]) -> io::Result<()> {
     let ps = self.cfg.page_size;
+    for p in &mut self.partials {
+      p.scratch
+        .copy_from_slice(&mem[p.page * ps..(p.page + 1) * ps]);
+      for z in &p.zero {
+        p.scratch[z.clone()].fill(0);
+      }
+    }
+
     self.changed.clear();
-    for (i, (cur, prev)) in mem
-      .chunks_exact(ps)
-      .zip(self.prev.chunks_exact(ps))
-      .enumerate()
-    {
+    for (i, prev) in self.prev.chunks_exact(ps).enumerate() {
+      let cur = match self.kinds[i] {
+        PageKind::Normal => &mem[i * ps..(i + 1) * ps],
+        PageKind::Skipped => continue,
+        PageKind::Partial(j) => &self.partials[j].scratch[..],
+      };
       if cur != prev {
         self.changed.push(i as u32);
       }
@@ -142,48 +227,81 @@ impl<W: Write> Recorder<W> {
 
     for &p in &self.changed {
       let range = p as usize * ps..(p as usize + 1) * ps;
-      let cur = &mem[range.clone()];
+      let cur = match self.kinds[p as usize] {
+        PageKind::Partial(j) => &self.partials[j].scratch[..],
+        _ => &mem[range.clone()],
+      };
       let prev = &mut self.prev[range];
-      // XOR in place on prev then restore: avoids a second scratch page.
+      // XOR in place on prev, emit, then restore it to the current page.
       xor_into(prev, cur);
       if self.cfg.shuffle {
         shuffle4(prev, &mut self.page_scratch);
-        self.data.extend_from_slice(&self.page_scratch);
+        self.group_buf.extend_from_slice(&self.page_scratch);
       } else {
-        self.data.extend_from_slice(prev);
+        self.group_buf.extend_from_slice(prev);
       }
       prev.copy_from_slice(cur);
     }
-    self.delta_bytes += self.changed.len() * ps;
+    self.chain_bytes += self.changed.len() * ps;
+
+    self.deltas_in_group += 1;
+    if self.deltas_in_group == self.cfg.group_frames {
+      self.flush_group()?;
+    }
+    Ok(())
+  }
+
+  fn flush_group(&mut self) -> io::Result<()> {
+    if self.deltas_in_group == 0 {
+      return Ok(());
+    }
+    let comp = self.compressor.compress(&self.group_buf)?;
+    self.groups.push((self.group_buf.len() as u32, comp));
+    self.group_buf.clear();
+    self.deltas_in_group = 0;
+    Ok(())
   }
 
   fn flush_chunk(&mut self) -> io::Result<()> {
     if self.frames_in_chunk == 0 {
       return Ok(());
     }
+    self.flush_group()?;
     let meta_c = self.compressor.compress(&self.meta)?;
-    let data_c = self.compressor.compress(&self.data)?;
 
-    self.meta_comp_bytes += meta_c.len() as u64;
-    self.data_comp_bytes += data_c.len() as u64;
     for v in [
       self.frames_in_chunk as u32,
       self.meta.len() as u32,
       meta_c.len() as u32,
-      self.data.len() as u32,
-      data_c.len() as u32,
+      self.key_comp.len() as u32,
+      self.groups.len() as u32,
     ] {
       self.w.write_all(&v.to_le_bytes())?;
     }
+    let mut size = CHUNK_HEADER_LEN + meta_c.len() + self.key_comp.len();
+    for (raw, comp) in &self.groups {
+      self.w.write_all(&raw.to_le_bytes())?;
+      self.w.write_all(&(comp.len() as u32).to_le_bytes())?;
+      size += 8 + comp.len();
+    }
     self.w.write_all(&meta_c)?;
-    self.w.write_all(&data_c)?;
+    self.w.write_all(&self.key_comp)?;
+    let mut delta_bytes = 0;
+    for (_, comp) in &self.groups {
+      self.w.write_all(comp)?;
+      delta_bytes += comp.len() as u64;
+    }
 
+    self.stats.meta += meta_c.len() as u64;
+    self.stats.keyframes += self.key_comp.len() as u64;
+    self.stats.deltas += delta_bytes;
+    self.stats.chunks += 1;
     self.index.push((self.offset, self.frames_in_chunk as u32));
-    self.offset += (CHUNK_HEADER_LEN + meta_c.len() + data_c.len()) as u64;
+    self.offset += size as u64;
     self.meta.clear();
-    self.data.clear();
+    self.groups.clear();
     self.frames_in_chunk = 0;
-    self.delta_bytes = 0;
+    self.deltas_in_group = 0;
     Ok(())
   }
 

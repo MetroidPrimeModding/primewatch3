@@ -2,23 +2,31 @@
 //!
 //! ```text
 //! file    := Header Chunk* Index Trailer
-//! Header  := MAGIC, mem_size u64, page_size u32, shuffle u8, pad[3]
-//! Chunk   := frame_count u32, meta_raw u32, meta_comp u32, data_raw u32, data_comp u32,
-//!            zstd(meta), zstd(data)
+//! Header  := MAGIC, mem_size u64, page_size u32, shuffle u8, pad u8, group_frames u16,
+//!            n_excluded u32, n_excluded * (start u64, end u64)
+//! Chunk   := frame_count u32, meta_raw u32, meta_comp u32, key_comp u32, n_groups u32,
+//!            n_groups * (raw u32, comp u32),
+//!            zstd(meta), zstd(keyframe), zstd(group)*
 //! Index   := n u32, then n * (offset u64, frame_count u32)
 //! Trailer := index_offset u64, MAGIC
 //! ```
 //!
 //! Each chunk is independently decodable: frame 0 of the chunk is a full keyframe, every
-//! later frame is a sparse XOR delta against its predecessor.
+//! later frame is a sparse XOR delta against its predecessor. Deltas are split into groups of
+//! `group_frames`, each its own zstd frame, so a seek decompresses only the groups between the
+//! keyframe and the target and a long keyframe interval stays cheap to seek in.
 //!
-//! `meta` (all varints): per frame `frame_no` (zigzag delta vs previous frame), `flags`
-//! (u8), and for non-keyframes `n_pages` followed by page indices (delta-coded).
-//! `data`: keyframe memory, then the XOR'd pages of each delta frame in order. Pages are
+//! `meta` (all varints): per frame `frame_no` (zigzag delta vs previous frame in the chunk,
+//! absolute for the first), `flags` (u8), and for non-keyframes `n_pages` followed by page
+//! indices (delta-coded). A group holds the XOR'd pages of its frames in order. Pages are
 //! optionally byte-plane shuffled (4-byte words) before compression.
+//!
+//! Excluded ranges read back as zeros in every frame.
 
-pub const MAGIC: &[u8; 8] = b"MSTRM001";
-pub const HEADER_LEN: u64 = 24;
+use std::ops::Range;
+
+pub const MAGIC: &[u8; 8] = b"MSTRM002";
+pub const FIXED_HEADER_LEN: usize = 24;
 pub const CHUNK_HEADER_LEN: usize = 20;
 pub const TRAILER_LEN: u64 = 16;
 
@@ -29,9 +37,12 @@ pub struct Config {
   pub page_size: usize,
   /// Hard cap on frames per chunk (a keyframe is emitted at least this often).
   pub chunk_frames: usize,
-  /// Also end a chunk early once its raw delta payload reaches `mem_size`, so busy
-  /// stretches get more keyframes (a delta stream that big is worse than a keyframe).
-  pub adaptive_chunks: bool,
+  /// End a chunk early once the raw bytes of its dirty pages reach this (0 = no limit).
+  /// Decoding cost on seek scales with this, not with frame count, so this bounds the worst
+  /// seek through a busy stretch such as a room load.
+  pub max_chain_bytes: usize,
+  /// Delta frames per independently compressed group.
+  pub group_frames: usize,
   pub zstd_level: i32,
   /// Byte-plane shuffle within each page. Groups the mostly-zero high bytes of
   /// big-endian word XORs together.
@@ -40,18 +51,22 @@ pub struct Config {
   /// other pages' content from many frames earlier (ring buffers repeat on a longer period
   /// than one frame). Costs compressor memory; decoding is unaffected beyond window size.
   pub long_window: bool,
+  /// Byte ranges (offsets into memory) that are not recorded and read back as zeros.
+  pub exclude: Vec<Range<usize>>,
 }
 
 impl Config {
   pub fn new(mem_size: usize) -> Self {
     Self {
       mem_size,
-      page_size: 1024,
-      chunk_frames: 300,
-      adaptive_chunks: true,
+      page_size: 256,
+      chunk_frames: 600,
+      max_chain_bytes: 0,
+      group_frames: 15,
       zstd_level: 3,
-      shuffle: true,
+      shuffle: false,
       long_window: false,
+      exclude: Vec::new(),
     }
   }
 
@@ -59,12 +74,35 @@ impl Config {
     let ok = self.page_size >= 4
       && self.page_size.is_multiple_of(4)
       && self.mem_size.is_multiple_of(self.page_size)
-      && self.chunk_frames >= 1;
+      && self.chunk_frames >= 1
+      && (1..=u16::MAX as usize).contains(&self.group_frames)
+      && self
+        .exclude
+        .iter()
+        .all(|r| r.start < r.end && r.end <= self.mem_size);
     if ok {
       Ok(())
     } else {
       Err(std::io::Error::other("invalid memstream config"))
     }
+  }
+
+  /// Sorted, non-overlapping, merged copy of `exclude`.
+  pub fn normalized_exclusions(&self) -> Vec<Range<usize>> {
+    let mut v = self.exclude.clone();
+    v.sort_by_key(|r| r.start);
+    let mut out: Vec<Range<usize>> = Vec::new();
+    for r in v {
+      match out.last_mut() {
+        Some(last) if r.start <= last.end => last.end = last.end.max(r.end),
+        _ => out.push(r),
+      }
+    }
+    out
+  }
+
+  pub fn header_len(&self) -> u64 {
+    (FIXED_HEADER_LEN + 4 + 16 * self.normalized_exclusions().len()) as u64
   }
 }
 
