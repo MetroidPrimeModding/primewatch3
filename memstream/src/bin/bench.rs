@@ -1,10 +1,11 @@
 //! Sweeps recorder settings over one source of frames and reports size/speed.
 //!
 //! ```text
-//! memstream-bench --capture cap.msraw
+//! memstream-bench --capture cap.msraw      (raw capture)
+//! memstream-bench --stream rec.mstrm       (re-encode an existing delta stream)
 //! memstream-bench --synthetic [--frames 600] [--mem-size 0x1800000] [--base mem1.raw]
 //!                 [--write-capture out.msraw]
-//! common: --pages 256,1024,4096  --chunks 120,300,600  --levels 3  --shuffle on|off|both
+//! common: --adaptive on|off|both  --pages 256,1024,4096  --chunks 120,300,600  --levels 3  --shuffle on|off|both
 //! ```
 //! The source is re-read for every configuration, so captures larger than RAM are fine.
 
@@ -15,6 +16,8 @@ use std::time::{Duration, Instant};
 
 enum Source {
   Capture(String),
+  /// A memstream file, re-encoded frame by frame.
+  Stream(String),
   Synthetic {
     frames: usize,
     mem_size: usize,
@@ -30,6 +33,23 @@ struct CapIter(rawcap::Reader<BufReader<File>>);
 impl FrameIter for CapIter {
   fn next(&mut self, buf: &mut Vec<u8>) -> Option<(u64, u8)> {
     self.0.next_frame(buf).expect("read capture")
+  }
+}
+
+struct StreamIter {
+  r: Reader<File>,
+  i: u64,
+}
+impl FrameIter for StreamIter {
+  fn next(&mut self, buf: &mut Vec<u8>) -> Option<(u64, u8)> {
+    if self.i >= self.r.frame_count() {
+      return None;
+    }
+    let mem = self.r.seek(self.i).expect("read stream");
+    buf.clear();
+    buf.extend_from_slice(mem);
+    self.i += 1;
+    self.r.current_info()
   }
 }
 
@@ -56,6 +76,12 @@ impl Source {
       Source::Capture(p) => rawcap::Reader::new(BufReader::new(File::open(p).unwrap()))
         .unwrap()
         .mem_size(),
+      Source::Stream(p) => {
+        Reader::open(File::open(p).unwrap())
+          .unwrap()
+          .config()
+          .mem_size
+      }
       Source::Synthetic { mem_size, .. } => *mem_size,
     }
   }
@@ -65,6 +91,10 @@ impl Source {
       Source::Capture(p) => Box::new(CapIter(
         rawcap::Reader::new(BufReader::new(File::open(p).unwrap())).unwrap(),
       )),
+      Source::Stream(p) => Box::new(StreamIter {
+        r: Reader::open(File::open(p).unwrap()).unwrap(),
+        i: 0,
+      }),
       Source::Synthetic {
         frames,
         mem_size,
@@ -91,6 +121,7 @@ fn list(s: &str) -> Vec<usize> {
 fn main() {
   let args: Vec<String> = std::env::args().skip(1).collect();
   let mut capture = None;
+  let mut stream = None;
   let mut synthetic = false;
   let mut frames = 600;
   let mut mem_size = 0x1800000;
@@ -100,6 +131,8 @@ fn main() {
   let mut chunks = vec![120, 300, 600];
   let mut levels = vec![3];
   let mut shuffles = vec![false, true];
+  let mut adaptives = vec![true];
+  let mut longs = vec![false];
 
   let mut it = args.iter();
   while let Some(a) = it.next() {
@@ -110,6 +143,7 @@ fn main() {
     };
     match a.as_str() {
       "--capture" => capture = Some(val()),
+      "--stream" => stream = Some(val()),
       "--synthetic" => synthetic = true,
       "--frames" => frames = parse_num(&val()),
       "--mem-size" => mem_size = parse_num(&val()),
@@ -118,6 +152,14 @@ fn main() {
       "--pages" => pages = list(&val()),
       "--chunks" => chunks = list(&val()),
       "--levels" => levels = list(&val()),
+      "--long" => longs = vec![val() == "on"],
+      "--adaptive" => {
+        adaptives = match val().as_str() {
+          "on" => vec![true],
+          "off" => vec![false],
+          _ => vec![false, true],
+        }
+      }
       "--shuffle" => {
         shuffles = match val().as_str() {
           "on" => vec![true],
@@ -129,15 +171,18 @@ fn main() {
     }
   }
 
-  let source = match (capture, synthetic) {
-    (Some(p), false) => Source::Capture(p),
-    (None, true) => Source::Synthetic {
+  let source = match (capture, stream, synthetic) {
+    (Some(p), None, false) => Source::Capture(p),
+    (None, Some(p), false) => Source::Stream(p),
+    (None, None, true) => Source::Synthetic {
       frames,
       mem_size,
       base,
     },
     _ => {
-      eprintln!("give exactly one of --capture FILE or --synthetic (see source header)");
+      eprintln!(
+        "give exactly one of --capture FILE, --stream FILE or --synthetic (see source header)"
+      );
       std::process::exit(2);
     }
   };
@@ -156,20 +201,37 @@ fn main() {
   }
 
   println!(
-    "{:>6} {:>4} {:>6} {:>3} | {:>9} {:>7} {:>9} | {:>8} {:>8} {:>8}",
-    "page", "shuf", "chunk", "lvl", "MiB", "ratio", "B/frame", "rec ms", "scan ms", "seek ms"
+    "{:>6} {:>4} {:>6} {:>5} {:>3} {:>4} | {:>9} {:>7} {:>9} {:>7} {:>6} | {:>8} {:>8} {:>8}",
+    "page",
+    "shuf",
+    "chunk",
+    "adapt",
+    "lvl",
+    "long",
+    "MiB",
+    "ratio",
+    "B/frame",
+    "meta",
+    "chunks",
+    "rec ms",
+    "scan ms",
+    "seek ms"
   );
 
   for &level in &levels {
     for &shuffle in &shuffles {
       for &page_size in &pages {
         for &chunk_frames in &chunks {
-          let mut cfg = Config::new(mem_size);
-          cfg.page_size = page_size;
-          cfg.chunk_frames = chunk_frames;
-          cfg.zstd_level = level as i32;
-          cfg.shuffle = shuffle;
-          run(&source, cfg);
+          for &adaptive in &adaptives {
+            let mut cfg = Config::new(mem_size);
+            cfg.adaptive_chunks = adaptive;
+            cfg.long_window = longs[0];
+            cfg.page_size = page_size;
+            cfg.chunk_frames = chunk_frames;
+            cfg.zstd_level = level as i32;
+            cfg.shuffle = shuffle;
+            run(&source, cfg);
+          }
         }
       }
     }
@@ -189,6 +251,8 @@ fn run(source: &Source, cfg: Config) {
     rec_time += t.elapsed();
     n += 1;
   }
+  let (meta_bytes, _) = rec.compressed_split();
+  let n_chunks = rec.chunk_count() + 1;
   let t = Instant::now();
   let file = rec.finish().unwrap();
   rec_time += t.elapsed();
@@ -228,14 +292,18 @@ fn run(source: &Source, cfg: Config) {
 
   let raw = n as f64 * mem_size as f64;
   println!(
-    "{:>6} {:>4} {:>6} {:>3} | {:>9.2} {:>6.1}x {:>9.0} | {:>8.2} {:>8.2} {:>8.2}",
+    "{:>6} {:>4} {:>6} {:>5} {:>3} {:>4} | {:>9.2} {:>6.1}x {:>9.0} {:>7.1} {:>6} | {:>8.2} {:>8.2} {:>8.2}",
     cfg.page_size,
     if cfg.shuffle { "on" } else { "off" },
     cfg.chunk_frames,
+    if cfg.adaptive_chunks { "on" } else { "off" },
     cfg.zstd_level,
+    if cfg.long_window { "on" } else { "off" },
     file.len() as f64 / 1048576.0,
     raw / file.len() as f64,
     file.len() as f64 / n as f64,
+    meta_bytes as f64 / 1048576.0,
+    n_chunks,
     rec_time.as_secs_f64() * 1e3 / n as f64,
     scan.as_secs_f64() * 1e3 / n as f64,
     seek.as_secs_f64() * 1e3 / seeks as f64,

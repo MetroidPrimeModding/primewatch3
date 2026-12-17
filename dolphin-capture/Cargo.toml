@@ -1,0 +1,13 @@
+[package]
+name = "dolphin-capture"
+version = "0.1.0"
+edition = "2024"
+description = "Frame-synchronous memory capture from Dolphin into memstream/rawcap files"
+
+[dependencies]
+memstream = { path = "../memstream" }
+libc = "0.2"
+
+[[bin]]
+name = "capture"
+path = "src/main.rs"

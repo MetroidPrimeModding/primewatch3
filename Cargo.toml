@@ -1,5 +1,5 @@
 [workspace]
-members = [".", "memstream"]
+members = [".", "memstream", "dolphin-capture"]
 
 [package]
 name = "primewatch3"

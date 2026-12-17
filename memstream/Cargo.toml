@@ -10,3 +10,11 @@ zstd = "0.14"
 [[bin]]
 name = "memstream-bench"
 path = "src/bin/bench.rs"
+
+[[bin]]
+name = "memstream-diff"
+path = "src/bin/diff.rs"
+
+[[bin]]
+name = "memstream-info"
+path = "src/bin/info.rs"

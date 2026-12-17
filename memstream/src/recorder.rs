@@ -16,6 +16,8 @@ pub struct Recorder<W: Write> {
   index: Vec<(u64, u32)>,
   offset: u64,
   total_frames: u64,
+  meta_comp_bytes: u64,
+  data_comp_bytes: u64,
   compressor: zstd::bulk::Compressor<'static>,
 }
 
@@ -26,8 +28,15 @@ impl<W: Write> Recorder<W> {
     w.write_all(&(cfg.mem_size as u64).to_le_bytes())?;
     w.write_all(&(cfg.page_size as u32).to_le_bytes())?;
     w.write_all(&[cfg.shuffle as u8, 0, 0, 0])?;
+    let mut compressor = zstd::bulk::Compressor::new(cfg.zstd_level)?;
+    if cfg.long_window {
+      compressor.set_parameter(zstd::zstd_safe::CParameter::WindowLog(27))?;
+      compressor.set_parameter(zstd::zstd_safe::CParameter::EnableLongDistanceMatching(
+        true,
+      ))?;
+    }
     Ok(Self {
-      compressor: zstd::bulk::Compressor::new(cfg.zstd_level)?,
+      compressor,
       prev: vec![0; cfg.mem_size],
       page_scratch: vec![0; cfg.page_size],
       w,
@@ -41,11 +50,22 @@ impl<W: Write> Recorder<W> {
       index: Vec::new(),
       offset: HEADER_LEN,
       total_frames: 0,
+      meta_comp_bytes: 0,
+      data_comp_bytes: 0,
     })
   }
 
   pub fn frames(&self) -> u64 {
     self.total_frames
+  }
+
+  pub fn chunk_count(&self) -> usize {
+    self.index.len()
+  }
+
+  /// Compressed (metadata, page data incl. keyframes) bytes written so far.
+  pub fn compressed_split(&self) -> (u64, u64) {
+    (self.meta_comp_bytes, self.data_comp_bytes)
   }
 
   /// Compressed bytes written so far (excludes the chunk currently being built).
@@ -144,6 +164,8 @@ impl<W: Write> Recorder<W> {
     let meta_c = self.compressor.compress(&self.meta)?;
     let data_c = self.compressor.compress(&self.data)?;
 
+    self.meta_comp_bytes += meta_c.len() as u64;
+    self.data_comp_bytes += data_c.len() as u64;
     for v in [
       self.frames_in_chunk as u32,
       self.meta.len() as u32,

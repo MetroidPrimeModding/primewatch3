@@ -36,6 +36,10 @@ pub struct Config {
   /// Byte-plane shuffle within each page. Groups the mostly-zero high bytes of
   /// big-endian word XORs together.
   pub shuffle: bool,
+  /// zstd long-distance matching with a 128 MiB window, so a page can match its own or
+  /// other pages' content from many frames earlier (ring buffers repeat on a longer period
+  /// than one frame). Costs compressor memory; decoding is unaffected beyond window size.
+  pub long_window: bool,
 }
 
 impl Config {
@@ -47,6 +51,7 @@ impl Config {
       adaptive_chunks: true,
       zstd_level: 3,
       shuffle: true,
+      long_window: false,
     }
   }
 

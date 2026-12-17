@@ -11,6 +11,20 @@ use std::io::{self, Read, Write};
 
 pub const MAGIC: &[u8; 8] = b"MSRAW001";
 
+/// Compresses frames independently of any [`Writer`], so several threads can compress in
+/// parallel and one thread can write the results in order with [`Writer::push_compressed`].
+pub struct FrameCompressor(zstd::bulk::Compressor<'static>);
+
+impl FrameCompressor {
+  pub fn new(zstd_level: i32) -> io::Result<Self> {
+    Ok(Self(zstd::bulk::Compressor::new(zstd_level)?))
+  }
+
+  pub fn compress(&mut self, mem: &[u8]) -> io::Result<Vec<u8>> {
+    self.0.compress(mem)
+  }
+}
+
 pub struct Writer<W: Write> {
   w: W,
   mem_size: usize,
@@ -33,10 +47,16 @@ impl<W: Write> Writer<W> {
       return Err(io::Error::other("frame size does not match capture"));
     }
     let c = self.compressor.compress(mem)?;
+    self.push_compressed(frame_no, flags, &c)
+  }
+
+  /// `comp` must come from [`FrameCompressor::compress`] on a frame of this capture's size.
+  pub fn push_compressed(&mut self, frame_no: u64, flags: u8, comp: &[u8]) -> io::Result<()> {
+    let c = comp;
     self.w.write_all(&frame_no.to_le_bytes())?;
     self.w.write_all(&[flags])?;
     self.w.write_all(&(c.len() as u32).to_le_bytes())?;
-    self.w.write_all(&c)
+    self.w.write_all(c)
   }
 
   pub fn finish(mut self) -> io::Result<W> {
