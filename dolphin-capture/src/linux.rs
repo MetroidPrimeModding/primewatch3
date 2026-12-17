@@ -78,41 +78,12 @@ impl Drop for Shm {
   }
 }
 
-/// Guest offsets (add `0x80000000`) of words that only step by +1..=3 and do so about
-/// `20 * secs` times or more, sorted by increment count. Samples while the game runs.
 pub fn discover_counters(pid: i32, secs: f64) -> io::Result<Vec<(u32, u32)>> {
   let shm = Shm::open(pid)?;
-  let words = MEM1_SIZE / 4;
-  let mut prev = vec![0u32; words];
-  let mut cur = vec![0u32; words];
-  let mut incs = vec![0u16; words];
-  let mut bad = vec![false; words];
-  let load = |dst: &mut [u32]| {
-    // SAFETY: both ranges are MEM1_SIZE bytes and u32-aligned on our side.
-    unsafe { ptr::copy_nonoverlapping(shm.base, dst.as_mut_ptr() as *mut u8, MEM1_SIZE) }
-  };
-  load(&mut prev);
-  let start = Instant::now();
-  while start.elapsed().as_secs_f64() < secs {
-    load(&mut cur);
-    for i in 0..words {
-      if cur[i] != prev[i] && !bad[i] {
-        let d = cur[i].swap_bytes().wrapping_sub(prev[i].swap_bytes());
-        if (1..=3).contains(&d) {
-          incs[i] += 1;
-        } else {
-          bad[i] = true;
-        }
-      }
-    }
-    mem::swap(&mut prev, &mut cur);
-  }
-  let mut out: Vec<_> = (0..words)
-    .filter(|&i| !bad[i] && incs[i] >= (secs * 20.0) as u16)
-    .map(|i| (0x8000_0000 + i as u32 * 4, incs[i] as u32))
-    .collect();
-  out.sort_by_key(|&(_, n)| std::cmp::Reverse(n));
-  Ok(out)
+  crate::find_counters(MEM1_SIZE, secs, |dst| {
+    dst.copy_from_slice(shm.mem1());
+    Ok(())
+  })
 }
 
 fn dr_off(i: usize) -> usize {

@@ -17,23 +17,26 @@
 //! `raw` writes a `memstream::rawcap` file (every frame zstd'd independently, in parallel);
 //! `delta` writes the final paged XOR-delta stream directly.
 
-#[cfg(not(target_os = "linux"))]
+#[cfg(not(any(target_os = "linux", windows)))]
 fn main() {
-  eprintln!("capture is Linux-only for now");
+  eprintln!("capture supports Linux and Windows only");
   std::process::exit(1);
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", windows))]
 fn main() {
-  if let Err(e) = linux::run() {
+  if let Err(e) = app::run() {
     eprintln!("error: {e}");
     std::process::exit(1);
   }
 }
 
-#[cfg(target_os = "linux")]
-mod linux {
+#[cfg(any(target_os = "linux", windows))]
+mod app {
+  #[cfg(target_os = "linux")]
   use dolphin_capture::linux::{WatchpointDriver, discover_counters, find_dolphin};
+  #[cfg(windows)]
+  use dolphin_capture::win::{WatchpointDriver, discover_counters, find_dolphin};
   use dolphin_capture::{FrameDriver, stop};
   use memstream::{Config, Recorder, rawcap};
   use std::collections::BTreeMap;

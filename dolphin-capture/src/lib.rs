@@ -1,14 +1,59 @@
 //! Frame-synchronous memory capture from a running Dolphin.
 //!
-//! A [`FrameDriver`] hands back one full memory image per emulated frame. The Linux backend
-//! ([`linux::WatchpointDriver`]) works on stock Dolphin (apart from exposing the shm arena)
-//! by putting a hardware write watchpoint on a guest word the game updates once per frame.
+//! A [`FrameDriver`] hands back one full memory image per emulated frame. Both backends work
+//! by putting a hardware write watchpoint on a guest word the game updates once per frame:
+//! [`linux::WatchpointDriver`] (ptrace, needs the shm arena exposed) and
+//! [`win::WatchpointDriver`] (debug API, reads the mapped arena with `ReadProcessMemory`).
 
 use std::io;
 
 #[cfg(target_os = "linux")]
 pub mod linux;
 pub mod versions;
+#[cfg(windows)]
+pub mod win;
+
+/// Guest offsets (add `0x80000000`) of words that only step by +1..=3 and do so about
+/// `20 * secs` times or more, sorted by increment count. `load` fills the buffer with the
+/// current memory image; it is called in a loop for `secs` seconds.
+pub fn find_counters(
+  mem_size: usize,
+  secs: f64,
+  mut load: impl FnMut(&mut [u8]) -> io::Result<()>,
+) -> io::Result<Vec<(u32, u32)>> {
+  let words = mem_size / 4;
+  let mut prev = vec![0u32; words];
+  let mut cur = vec![0u32; words];
+  let mut incs = vec![0u16; words];
+  let mut bad = vec![false; words];
+  let mut fill = |dst: &mut [u32]| {
+    // SAFETY: u32 has no invalid bit patterns and the byte view covers exactly the slice.
+    let bytes = unsafe { std::slice::from_raw_parts_mut(dst.as_mut_ptr() as *mut u8, words * 4) };
+    load(bytes)
+  };
+  fill(&mut prev)?;
+  let start = std::time::Instant::now();
+  while start.elapsed().as_secs_f64() < secs {
+    fill(&mut cur)?;
+    for i in 0..words {
+      if cur[i] != prev[i] && !bad[i] {
+        let d = cur[i].swap_bytes().wrapping_sub(prev[i].swap_bytes());
+        if (1..=3).contains(&d) {
+          incs[i] += 1;
+        } else {
+          bad[i] = true;
+        }
+      }
+    }
+    std::mem::swap(&mut prev, &mut cur);
+  }
+  let mut out: Vec<_> = (0..words)
+    .filter(|&i| !bad[i] && incs[i] >= (secs * 20.0) as u16)
+    .map(|i| (0x8000_0000 + i as u32 * 4, incs[i] as u32))
+    .collect();
+  out.sort_by_key(|&(_, n)| std::cmp::Reverse(n));
+  Ok(out)
+}
 
 pub struct FrameInfo {
   pub frame_no: u64,
@@ -58,6 +103,27 @@ pub mod stop {
       if let Some(s) = seconds {
         libc::alarm(s);
       }
+    }
+  }
+
+  /// Makes Ctrl-C set the stop flag, and does the same after `seconds`. Drivers poll
+  /// [`requested`] between debug events.
+  #[cfg(windows)]
+  pub fn install_handlers(seconds: Option<u32>) {
+    use windows::Win32::System::Console::SetConsoleCtrlHandler;
+    unsafe extern "system" fn on_ctrl(_: u32) -> windows::core::BOOL {
+      request();
+      true.into()
+    }
+    // SAFETY: the handler only stores to an atomic.
+    unsafe {
+      let _ = SetConsoleCtrlHandler(Some(on_ctrl), true);
+    }
+    if let Some(s) = seconds {
+      std::thread::spawn(move || {
+        std::thread::sleep(std::time::Duration::from_secs(s.into()));
+        request();
+      });
     }
   }
 }
