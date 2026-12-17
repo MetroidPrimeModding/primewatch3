@@ -8,12 +8,13 @@
 //! sweeps (comma lists): --pages 256  --chunks 300  --groups 30  --budgets 0  --levels 3
 //!   --shuffle on|off|both  --long on|off  --threads 1,0   (read side; 0 = auto)
 //!   --key-segments 1048576,0  (bytes; 0 = whole keyframe)  --enc-threads N (0 = auto)
+//!   --cache 2,8   (decompressed groups kept by the reader)
 //! --budgets are max chain bytes as multiples of mem_size (0 = unlimited)
 //! --exclude ADDR:LEN[,ADDR:LEN...]   guest addresses (0x80...), hex; read back as zeros
 //! ```
 //! The source is re-read for every configuration, so captures larger than RAM are fine.
 
-use memstream::{Config, Reader, Recorder, rawcap, synth::Synth};
+use memstream::{Config, Reader, Recorder, rawcap, recorder::Stats, synth::Synth};
 use std::fs::File;
 use std::io::{BufReader, BufWriter, Cursor};
 use std::time::{Duration, Instant};
@@ -136,6 +137,7 @@ fn main() {
   let mut groups = vec![15];
   let mut key_segments = vec![Config::new(0).key_segment];
   let mut enc_threads = 0usize;
+  let mut caches = vec![8usize];
   let mut budgets = vec![0];
   let mut levels = vec![3];
   let mut shuffles = vec![false];
@@ -162,6 +164,7 @@ fn main() {
       "--chunks" => chunks = list(&val()),
       "--groups" => groups = list(&val()),
       "--key-segments" => key_segments = list(&val()),
+      "--cache" => caches = list(&val()),
       "--enc-threads" => enc_threads = parse_num(&val()),
       "--budgets" => budgets = list(&val()),
       "--levels" => levels = list(&val()),
@@ -215,7 +218,7 @@ fn main() {
   }
 
   println!(
-    "{:>5} {:>4} {:>5} {:>5} {:>4} {:>3} {:>4} {:>4} {:>5} | {:>8} {:>7} {:>8} {:>6} {:>7} {:>6} | {:>7} {:>7} {:>7} {:>7}",
+    "{:>5} {:>4} {:>5} {:>5} {:>4} {:>3} {:>4} {:>4} {:>3} {:>5} | {:>8} {:>7} {:>8} {:>6} {:>7} {:>6} | {:>7} {:>7} {:>7} {:>7}",
     "page",
     "shuf",
     "chunk",
@@ -224,6 +227,7 @@ fn main() {
     "lvl",
     "long",
     "thr",
+    "cch",
     "kseg",
     "MiB",
     "ratio",
@@ -236,6 +240,11 @@ fn main() {
     "scan ms",
     "seek ms"
   );
+
+  let reads: Vec<(usize, usize)> = threads
+    .iter()
+    .flat_map(|&t| caches.iter().map(move |&c| (t, c)))
+    .collect();
 
   for &level in &levels {
     for &shuffle in &shuffles {
@@ -256,9 +265,7 @@ fn main() {
               cfg.shuffle = shuffle;
               cfg.long_window = long;
               cfg.exclude = exclude.clone();
-              for &t in &threads {
-                run(&source, cfg.clone(), budget, t, enc_threads);
-              }
+              run(&source, cfg.clone(), budget, &reads, enc_threads);
             }
           }
         }
@@ -267,8 +274,7 @@ fn main() {
   }
 }
 
-fn run(source: &Source, cfg: Config, budget: usize, threads: usize, enc_threads: usize) {
-  let mem_size = cfg.mem_size;
+fn run(source: &Source, cfg: Config, budget: usize, reads: &[(usize, usize)], enc_threads: usize) {
   let mut rec = Recorder::new(Vec::new(), cfg.clone()).unwrap();
   if enc_threads > 0 {
     rec.set_threads(enc_threads);
@@ -293,10 +299,46 @@ fn run(source: &Source, cfg: Config, budget: usize, threads: usize, enc_threads:
   // finish() flushes the last chunk after we sampled the stats, so this undercounts by one chunk.
   let stats = before;
 
-  let mut reader = Reader::open(Cursor::new(&file)).unwrap();
+  let rec = RecResult {
+    n,
+    stats,
+    rec_time,
+    max_push,
+  };
+  for &(threads, cache) in reads {
+    read_side(source, &cfg, budget, &file, &rec, threads, cache);
+  }
+}
+
+struct RecResult {
+  n: u64,
+  stats: Stats,
+  rec_time: Duration,
+  max_push: Duration,
+}
+
+fn read_side(
+  source: &Source,
+  cfg: &Config,
+  budget: usize,
+  file: &[u8],
+  rec: &RecResult,
+  threads: usize,
+  cache: usize,
+) {
+  let RecResult {
+    n,
+    stats,
+    rec_time,
+    max_push,
+  } = *rec;
+  let mem_size = cfg.mem_size;
+  let mut buf = Vec::new();
+  let mut reader = Reader::open(Cursor::new(file)).unwrap();
   if threads > 0 {
     reader.set_threads(threads);
   }
+  reader.set_cache_groups(cache);
 
   // Verify a sample of frames against the (masked) source, and time a full forward scan.
   let exclusions = cfg.normalized_exclusions();
@@ -331,10 +373,12 @@ fn run(source: &Source, cfg: Config, budget: usize, threads: usize, enc_threads:
   };
 
   let seeks = 30;
+  let mut peak_cache = 0;
   let before = reader.stats();
   let t = Instant::now();
   for _ in 0..seeks {
     reader.seek(next() % n).unwrap();
+    peak_cache = peak_cache.max(reader.cache_bytes());
   }
   let seek = t.elapsed();
   let rs = reader.stats();
@@ -354,6 +398,7 @@ fn run(source: &Source, cfg: Config, budget: usize, threads: usize, enc_threads:
       let t = Instant::now();
       reader.seek(start + d as u64).unwrap();
       fwd += t.elapsed();
+      peak_cache = peak_cache.max(reader.cache_bytes());
       let t = Instant::now();
       reader.seek(start).unwrap();
       back += t.elapsed();
@@ -368,7 +413,7 @@ fn run(source: &Source, cfg: Config, budget: usize, threads: usize, enc_threads:
   let raw = n as f64 * mem_size as f64;
   let mib = |b: u64| b as f64 / 1048576.0;
   println!(
-    "{:>5} {:>4} {:>5} {:>5} {:>4} {:>3} {:>4} {:>4} {:>5} | {:>8.2} {:>6.1}x {:>8.0} {:>6.1} {:>7.1} {:>6} | {:>7.2} {:>7.1} {:>7.2} {:>7.2}",
+    "{:>5} {:>4} {:>5} {:>5} {:>4} {:>3} {:>4} {:>4} {:>3} {:>5} | {:>8.2} {:>6.1}x {:>8.0} {:>6.1} {:>7.1} {:>6} | {:>7.2} {:>7.1} {:>7.2} {:>7.2}",
     cfg.page_size,
     if cfg.shuffle { "on" } else { "off" },
     cfg.chunk_frames,
@@ -381,6 +426,7 @@ fn run(source: &Source, cfg: Config, budget: usize, threads: usize, enc_threads:
     } else {
       threads.to_string()
     },
+    cache,
     if cfg.key_segment == 0 {
       "all".to_string()
     } else {
@@ -403,5 +449,5 @@ fn run(source: &Source, cfg: Config, budget: usize, threads: usize, enc_threads:
   for (d, fwd, back) in near {
     print!(" {d:+}: {fwd:.2}/{back:.2}");
   }
-  println!();
+  println!("; cache {:.0} MiB", peak_cache as f64 / 1048576.0);
 }

@@ -29,9 +29,9 @@ struct Loaded {
   key_segs: Option<Vec<Vec<u8>>>,
 }
 
-/// Decompressed groups kept around; two so that stepping back and forth across a group
-/// boundary doesn't thrash.
-const GROUP_CACHE: usize = 2;
+/// Default number of decompressed groups kept. Eight covers a 100-frame hop back and forth
+/// with the default 15-frame groups (about 40 MiB).
+const GROUP_CACHE: usize = 8;
 
 /// Cumulative cost of the slow paths of `seek`, for benchmarking.
 #[derive(Clone, Copy, Debug, Default)]
@@ -57,6 +57,7 @@ pub struct Reader<R: Read + Seek> {
   mem: Vec<u8>,
   stats: ReadStats,
   threads: usize,
+  cache_groups: usize,
 }
 
 fn u32_at(b: &[u8], i: usize) -> u32 {
@@ -121,6 +122,7 @@ impl<R: Read + Seek> Reader<R> {
       cur: 0,
       stats: ReadStats::default(),
       threads: default_threads(),
+      cache_groups: GROUP_CACHE,
     })
   }
 
@@ -135,6 +137,17 @@ impl<R: Read + Seek> Reader<R> {
   /// Worker threads used to decompress groups (and the keyframe) during a `seek`; 1 is serial.
   pub fn set_threads(&mut self, n: usize) {
     self.threads = n.max(1);
+  }
+
+  /// Decompressed groups kept between seeks (each is about `group_frames` frames of deltas).
+  /// Larger values make backward and back-and-forth scrubbing cheaper.
+  pub fn set_cache_groups(&mut self, n: usize) {
+    self.cache_groups = n.max(1);
+  }
+
+  /// Bytes of decompressed group data currently held.
+  pub fn cache_bytes(&self) -> usize {
+    self.cache.iter().map(|(_, d)| d.len()).sum()
   }
 
   pub fn stats(&self) -> ReadStats {
@@ -235,7 +248,7 @@ impl<R: Read + Seek> Reader<R> {
       for (g, data) in slots {
         self.cache.push((g, data.unwrap()));
       }
-      let excess = self.cache.len().saturating_sub(GROUP_CACHE);
+      let excess = self.cache.len().saturating_sub(self.cache_groups);
       self.cache.drain(..excess);
     }
     self.cur = target;
