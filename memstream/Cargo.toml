@@ -1,0 +1,12 @@
+[package]
+name = "memstream"
+version = "0.1.0"
+edition = "2024"
+description = "Seekable, zstd-compressed paged XOR-delta stream of emulated memory, one entry per frame"
+
+[dependencies]
+zstd = "0.14"
+
+[[bin]]
+name = "memstream-bench"
+path = "src/bin/bench.rs"

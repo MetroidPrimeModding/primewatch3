@@ -1,0 +1,138 @@
+use memstream::{Config, FLAG_TORN, Reader, Recorder, rawcap, synth::Synth};
+use std::io::Cursor;
+
+const MEM: usize = 256 * 1024;
+
+fn frames(n: usize) -> Vec<Vec<u8>> {
+  let mut s = Synth::new(MEM, None, 42);
+  (0..n)
+    .map(|_| {
+      s.step();
+      s.memory().to_vec()
+    })
+    .collect()
+}
+
+fn record(cfg: Config, frames: &[Vec<u8>]) -> Vec<u8> {
+  let mut r = Recorder::new(Vec::new(), cfg).unwrap();
+  for (i, f) in frames.iter().enumerate() {
+    // Non-contiguous, partly decreasing numbers: a savestate load rewinds the counter.
+    let no = if i < 20 { i as u64 * 2 } else { 10 + i as u64 };
+    r.push_frame(no, (i % 7 == 0) as u8 * FLAG_TORN, f).unwrap();
+  }
+  assert_eq!(r.frames(), frames.len() as u64);
+  r.finish().unwrap()
+}
+
+fn configs() -> Vec<Config> {
+  let mut out = Vec::new();
+  for page_size in [256, 1024, 4096] {
+    for shuffle in [false, true] {
+      for (chunk_frames, adaptive) in [(1, false), (7, false), (25, true), (1000, true)] {
+        let mut c = Config::new(MEM);
+        c.page_size = page_size;
+        c.shuffle = shuffle;
+        c.chunk_frames = chunk_frames;
+        c.adaptive_chunks = adaptive;
+        out.push(c);
+      }
+    }
+  }
+  out
+}
+
+#[test]
+fn sequential_and_random_seeks_match() {
+  let src = frames(60);
+  for cfg in configs() {
+    let desc = format!("{cfg:?}");
+    let file = record(cfg, &src);
+    let mut r = Reader::open(Cursor::new(file)).unwrap();
+    assert_eq!(r.frame_count(), src.len() as u64, "{desc}");
+
+    for (i, f) in src.iter().enumerate() {
+      assert!(r.seek(i as u64).unwrap() == &f[..], "forward {i} {desc}");
+    }
+    for i in (0..src.len()).rev() {
+      assert!(
+        r.seek(i as u64).unwrap() == &src[i][..],
+        "backward {i} {desc}"
+      );
+    }
+    let mut x = 12345u64;
+    for _ in 0..100 {
+      x = x
+        .wrapping_mul(6364136223846793005)
+        .wrapping_add(1442695040888963407);
+      let i = (x >> 33) as usize % src.len();
+      assert!(
+        r.seek(i as u64).unwrap() == &src[i][..],
+        "random {i} {desc}"
+      );
+    }
+  }
+}
+
+#[test]
+fn frame_numbers_and_flags_roundtrip() {
+  let src = frames(40);
+  let mut cfg = Config::new(MEM);
+  cfg.chunk_frames = 9;
+  let mut r = Reader::open(Cursor::new(record(cfg, &src))).unwrap();
+  for i in 0..src.len() {
+    r.seek(i as u64).unwrap();
+    let want_no = if i < 20 { i as u64 * 2 } else { 10 + i as u64 };
+    let want_flags = (i % 7 == 0) as u8 * FLAG_TORN;
+    assert_eq!(r.current_info(), Some((want_no, want_flags)), "frame {i}");
+  }
+}
+
+#[test]
+fn identical_frames_cost_almost_nothing() {
+  let one = frames(1).remove(0);
+  let many: Vec<_> = (0..100).map(|_| one.clone()).collect();
+  let mut cfg = Config::new(MEM);
+  cfg.chunk_frames = 1000;
+  let file = record(cfg, &many);
+  let single = record(Config::new(MEM), &many[..1]);
+  assert!(
+    file.len() < single.len() + 2000,
+    "{} vs {}",
+    file.len(),
+    single.len()
+  );
+}
+
+#[test]
+fn rejects_wrong_size_and_unfinished() {
+  let mut r = Recorder::new(Vec::new(), Config::new(MEM)).unwrap();
+  assert!(r.push_frame(0, 0, &[0u8; 16]).is_err());
+
+  let mut r = Recorder::new(Vec::new(), Config::new(MEM)).unwrap();
+  r.push_frame(0, 0, &vec![0u8; MEM]).unwrap();
+  let mut bytes = r.finish().unwrap();
+  bytes.truncate(bytes.len() - 5);
+  assert!(Reader::open(Cursor::new(bytes)).is_err());
+
+  let r = Reader::open(Cursor::new(record(Config::new(MEM), &frames(3)))).unwrap();
+  assert_eq!(r.frame_count(), 3);
+  let mut r = r;
+  assert!(r.seek(3).is_err());
+}
+
+#[test]
+fn rawcap_roundtrip() {
+  let src = frames(5);
+  let mut w = rawcap::Writer::new(Vec::new(), MEM, 1).unwrap();
+  for (i, f) in src.iter().enumerate() {
+    w.push_frame(i as u64 + 100, 0, f).unwrap();
+  }
+  let bytes = w.finish().unwrap();
+  let mut r = rawcap::Reader::new(Cursor::new(bytes)).unwrap();
+  let mut buf = Vec::new();
+  for (i, f) in src.iter().enumerate() {
+    assert_eq!(r.next_frame(&mut buf).unwrap(), Some((i as u64 + 100, 0)));
+    assert!(&buf == f);
+  }
+  assert_eq!(r.next_frame(&mut buf).unwrap(), None);
+}

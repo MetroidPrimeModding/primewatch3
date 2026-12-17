@@ -1,3 +1,6 @@
+[workspace]
+members = [".", "memstream"]
+
 [package]
 name = "primewatch3"
 version = "1.6.2"
