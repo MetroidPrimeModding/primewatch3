@@ -1,4 +1,5 @@
 use crate::format::*;
+use crate::par::{default_threads, par_map};
 use crate::varint;
 use std::io::{self, Write};
 
@@ -39,7 +40,8 @@ pub struct Recorder<W: Write> {
   prev: Vec<u8>,
   meta: Vec<u8>,
   group_buf: Vec<u8>,
-  key_comp: Vec<u8>,
+  key_segs: Vec<Vec<u8>>,
+  threads: usize,
   groups: Vec<(u32, Vec<u8>)>,
   page_scratch: Vec<u8>,
   changed: Vec<u32>,
@@ -54,6 +56,17 @@ pub struct Recorder<W: Write> {
   compressor: zstd::bulk::Compressor<'static>,
 }
 
+fn make_compressor(cfg: &Config) -> io::Result<zstd::bulk::Compressor<'static>> {
+  let mut c = zstd::bulk::Compressor::new(cfg.zstd_level)?;
+  if cfg.long_window {
+    c.set_parameter(zstd::zstd_safe::CParameter::WindowLog(27))?;
+    c.set_parameter(zstd::zstd_safe::CParameter::EnableLongDistanceMatching(
+      true,
+    ))?;
+  }
+  Ok(c)
+}
+
 impl<W: Write> Recorder<W> {
   pub fn new(mut w: W, cfg: Config) -> io::Result<Self> {
     cfg.validate()?;
@@ -63,6 +76,7 @@ impl<W: Write> Recorder<W> {
     w.write_all(&(cfg.page_size as u32).to_le_bytes())?;
     w.write_all(&[cfg.shuffle as u8, 0])?;
     w.write_all(&(cfg.group_frames as u16).to_le_bytes())?;
+    w.write_all(&(cfg.key_segment as u32).to_le_bytes())?;
     w.write_all(&(excluded.len() as u32).to_le_bytes())?;
     for r in &excluded {
       w.write_all(&(r.start as u64).to_le_bytes())?;
@@ -95,13 +109,7 @@ impl<W: Write> Recorder<W> {
       }
     }
 
-    let mut compressor = zstd::bulk::Compressor::new(cfg.zstd_level)?;
-    if cfg.long_window {
-      compressor.set_parameter(zstd::zstd_safe::CParameter::WindowLog(27))?;
-      compressor.set_parameter(zstd::zstd_safe::CParameter::EnableLongDistanceMatching(
-        true,
-      ))?;
-    }
+    let compressor = make_compressor(&cfg)?;
     Ok(Self {
       compressor,
       prev: vec![0; cfg.mem_size],
@@ -114,7 +122,8 @@ impl<W: Write> Recorder<W> {
       cfg,
       meta: Vec::new(),
       group_buf: Vec::new(),
-      key_comp: Vec::new(),
+      key_segs: Vec::new(),
+      threads: default_threads(),
       groups: Vec::new(),
       changed: Vec::new(),
       frames_in_chunk: 0,
@@ -125,6 +134,11 @@ impl<W: Write> Recorder<W> {
       total_frames: 0,
       stats: Stats::default(),
     })
+  }
+
+  /// Threads used to compress the keyframe's segments. Output is identical for any count.
+  pub fn set_threads(&mut self, n: usize) {
+    self.threads = n.max(1);
   }
 
   pub fn frames(&self) -> u64 {
@@ -185,7 +199,12 @@ impl<W: Write> Recorder<W> {
     } else {
       std::mem::take(&mut self.prev)
     };
-    self.key_comp = self.compressor.compress(&raw)?;
+    let cfg = &self.cfg;
+    self.key_segs = par_map(
+      raw.chunks(cfg.key_segment_len()).collect(),
+      self.threads,
+      |seg| make_compressor(cfg)?.compress(seg),
+    )?;
     if self.cfg.shuffle {
       // `prev` was left intact; `raw` is the shuffled copy.
     } else {
@@ -269,23 +288,30 @@ impl<W: Write> Recorder<W> {
     self.flush_group()?;
     let meta_c = self.compressor.compress(&self.meta)?;
 
+    let key_comp: usize = self.key_segs.iter().map(Vec::len).sum();
     for v in [
       self.frames_in_chunk as u32,
       self.meta.len() as u32,
       meta_c.len() as u32,
-      self.key_comp.len() as u32,
+      key_comp as u32,
       self.groups.len() as u32,
     ] {
       self.w.write_all(&v.to_le_bytes())?;
     }
-    let mut size = CHUNK_HEADER_LEN + meta_c.len() + self.key_comp.len();
+    let mut size = CHUNK_HEADER_LEN + meta_c.len() + key_comp;
     for (raw, comp) in &self.groups {
       self.w.write_all(&raw.to_le_bytes())?;
       self.w.write_all(&(comp.len() as u32).to_le_bytes())?;
       size += 8 + comp.len();
     }
+    for seg in &self.key_segs {
+      self.w.write_all(&(seg.len() as u32).to_le_bytes())?;
+      size += 4;
+    }
     self.w.write_all(&meta_c)?;
-    self.w.write_all(&self.key_comp)?;
+    for seg in &self.key_segs {
+      self.w.write_all(seg)?;
+    }
     let mut delta_bytes = 0;
     for (_, comp) in &self.groups {
       self.w.write_all(comp)?;
@@ -293,7 +319,7 @@ impl<W: Write> Recorder<W> {
     }
 
     self.stats.meta += meta_c.len() as u64;
-    self.stats.keyframes += self.key_comp.len() as u64;
+    self.stats.keyframes += key_comp as u64;
     self.stats.deltas += delta_bytes;
     self.stats.chunks += 1;
     self.index.push((self.offset, self.frames_in_chunk as u32));

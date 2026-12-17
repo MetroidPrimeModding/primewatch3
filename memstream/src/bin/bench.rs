@@ -6,7 +6,8 @@
 //! memstream-bench --synthetic [--frames 600] [--mem-size 0x1800000] [--base mem1.raw]
 //!                 [--write-capture out.msraw]
 //! sweeps (comma lists): --pages 256  --chunks 300  --groups 30  --budgets 0  --levels 3
-//!   --shuffle on|off|both  --long on|off
+//!   --shuffle on|off|both  --long on|off  --threads 1,0   (read side; 0 = auto)
+//!   --key-segments 1048576,0  (bytes; 0 = whole keyframe)  --enc-threads N (0 = auto)
 //! --budgets are max chain bytes as multiples of mem_size (0 = unlimited)
 //! --exclude ADDR:LEN[,ADDR:LEN...]   guest addresses (0x80...), hex; read back as zeros
 //! ```
@@ -133,10 +134,13 @@ fn main() {
   let mut pages = vec![256];
   let mut chunks = vec![600];
   let mut groups = vec![15];
+  let mut key_segments = vec![Config::new(0).key_segment];
+  let mut enc_threads = 0usize;
   let mut budgets = vec![0];
   let mut levels = vec![3];
   let mut shuffles = vec![false];
   let mut long = false;
+  let mut threads = vec![0usize];
   let mut exclude: Vec<std::ops::Range<usize>> = Vec::new();
 
   let mut it = args.iter();
@@ -157,9 +161,12 @@ fn main() {
       "--pages" => pages = list(&val()),
       "--chunks" => chunks = list(&val()),
       "--groups" => groups = list(&val()),
+      "--key-segments" => key_segments = list(&val()),
+      "--enc-threads" => enc_threads = parse_num(&val()),
       "--budgets" => budgets = list(&val()),
       "--levels" => levels = list(&val()),
       "--long" => long = val() == "on",
+      "--threads" => threads = list(&val()),
       "--exclude" => {
         for r in val().split(',') {
           let (a, l) = r.split_once(':').expect("ADDR:LEN");
@@ -208,7 +215,7 @@ fn main() {
   }
 
   println!(
-    "{:>5} {:>4} {:>5} {:>5} {:>4} {:>3} {:>4} | {:>8} {:>7} {:>8} {:>6} {:>7} {:>6} | {:>7} {:>7} {:>7}",
+    "{:>5} {:>4} {:>5} {:>5} {:>4} {:>3} {:>4} {:>4} {:>5} | {:>8} {:>7} {:>8} {:>6} {:>7} {:>6} | {:>7} {:>7} {:>7} {:>7}",
     "page",
     "shuf",
     "chunk",
@@ -216,6 +223,8 @@ fn main() {
     "budg",
     "lvl",
     "long",
+    "thr",
+    "kseg",
     "MiB",
     "ratio",
     "B/frame",
@@ -223,6 +232,7 @@ fn main() {
     "keyfrm",
     "chunks",
     "rec ms",
+    "max ms",
     "scan ms",
     "seek ms"
   );
@@ -231,18 +241,24 @@ fn main() {
     for &shuffle in &shuffles {
       for &page_size in &pages {
         for &chunk_frames in &chunks {
-          for &group_frames in &groups {
+          for (&group_frames, &key_segment) in groups
+            .iter()
+            .flat_map(|g| key_segments.iter().map(move |k| (g, k)))
+          {
             for &budget in &budgets {
               let mut cfg = Config::new(mem_size);
               cfg.page_size = page_size;
               cfg.chunk_frames = chunk_frames;
               cfg.group_frames = group_frames;
+              cfg.key_segment = key_segment;
               cfg.max_chain_bytes = budget * mem_size;
               cfg.zstd_level = level as i32;
               cfg.shuffle = shuffle;
               cfg.long_window = long;
               cfg.exclude = exclude.clone();
-              run(&source, cfg, budget);
+              for &t in &threads {
+                run(&source, cfg.clone(), budget, t, enc_threads);
+              }
             }
           }
         }
@@ -251,17 +267,23 @@ fn main() {
   }
 }
 
-fn run(source: &Source, cfg: Config, budget: usize) {
+fn run(source: &Source, cfg: Config, budget: usize, threads: usize, enc_threads: usize) {
   let mem_size = cfg.mem_size;
   let mut rec = Recorder::new(Vec::new(), cfg.clone()).unwrap();
+  if enc_threads > 0 {
+    rec.set_threads(enc_threads);
+  }
   let mut it = source.iter();
   let mut buf = Vec::new();
   let mut rec_time = Duration::ZERO;
+  let mut max_push = Duration::ZERO;
   let mut n = 0u64;
   while let Some((no, flags)) = it.next(&mut buf) {
     let t = Instant::now();
     rec.push_frame(no, flags, &buf).unwrap();
-    rec_time += t.elapsed();
+    let e = t.elapsed();
+    rec_time += e;
+    max_push = max_push.max(e);
     n += 1;
   }
   let t = Instant::now();
@@ -272,6 +294,9 @@ fn run(source: &Source, cfg: Config, budget: usize) {
   let stats = before;
 
   let mut reader = Reader::open(Cursor::new(&file)).unwrap();
+  if threads > 0 {
+    reader.set_threads(threads);
+  }
 
   // Verify a sample of frames against the (masked) source, and time a full forward scan.
   let exclusions = cfg.normalized_exclusions();
@@ -297,21 +322,53 @@ fn run(source: &Source, cfg: Config, budget: usize) {
   }
   let scan = t.elapsed();
 
-  let mut x = 0x9E3779B97F4A7C15u64;
+  let mut rng = 0x9E3779B97F4A7C15u64;
+  let mut next = move || {
+    rng ^= rng << 13;
+    rng ^= rng >> 7;
+    rng ^= rng << 17;
+    rng
+  };
+
   let seeks = 30;
+  let before = reader.stats();
   let t = Instant::now();
   for _ in 0..seeks {
-    x ^= x << 13;
-    x ^= x >> 7;
-    x ^= x << 17;
-    reader.seek(x % n).unwrap();
+    reader.seek(next() % n).unwrap();
   }
   let seek = t.elapsed();
+  let rs = reader.stats();
+  let per = |d: Duration| d.as_secs_f64() * 1e3 / seeks as f64;
+  let chunk_ms = per(rs.chunk_time - before.chunk_time);
+  let group_ms = per(rs.group_time - before.group_time);
+  let apply_ms = per(seek) - chunk_ms - group_ms;
+
+  // Short hops from random starting points; the start itself is not timed.
+  let trials = 60u64;
+  let mut near = Vec::new();
+  for d in [1i64, 10, 100] {
+    let (mut fwd, mut back) = (Duration::ZERO, Duration::ZERO);
+    for _ in 0..trials {
+      let start = next() % n.saturating_sub(d as u64).max(1);
+      reader.seek(start).unwrap();
+      let t = Instant::now();
+      reader.seek(start + d as u64).unwrap();
+      fwd += t.elapsed();
+      let t = Instant::now();
+      reader.seek(start).unwrap();
+      back += t.elapsed();
+    }
+    near.push((
+      d,
+      fwd.as_secs_f64() * 1e3 / trials as f64,
+      back.as_secs_f64() * 1e3 / trials as f64,
+    ));
+  }
 
   let raw = n as f64 * mem_size as f64;
   let mib = |b: u64| b as f64 / 1048576.0;
   println!(
-    "{:>5} {:>4} {:>5} {:>5} {:>4} {:>3} {:>4} | {:>8.2} {:>6.1}x {:>8.0} {:>6.1} {:>7.1} {:>6} | {:>7.2} {:>7.2} {:>7.2}",
+    "{:>5} {:>4} {:>5} {:>5} {:>4} {:>3} {:>4} {:>4} {:>5} | {:>8.2} {:>6.1}x {:>8.0} {:>6.1} {:>7.1} {:>6} | {:>7.2} {:>7.1} {:>7.2} {:>7.2}",
     cfg.page_size,
     if cfg.shuffle { "on" } else { "off" },
     cfg.chunk_frames,
@@ -319,6 +376,16 @@ fn run(source: &Source, cfg: Config, budget: usize) {
     budget,
     cfg.zstd_level,
     if cfg.long_window { "on" } else { "off" },
+    if threads == 0 {
+      "auto".to_string()
+    } else {
+      threads.to_string()
+    },
+    if cfg.key_segment == 0 {
+      "all".to_string()
+    } else {
+      format!("{}K", cfg.key_segment >> 10)
+    },
     mib(file.len() as u64),
     raw / file.len() as f64,
     file.len() as f64 / n as f64,
@@ -326,7 +393,15 @@ fn run(source: &Source, cfg: Config, budget: usize) {
     mib(stats.keyframes),
     stats.chunks + 1,
     rec_time.as_secs_f64() * 1e3 / n as f64,
+    max_push.as_secs_f64() * 1e3,
     scan.as_secs_f64() * 1e3 / n as f64,
     seek.as_secs_f64() * 1e3 / seeks as f64,
   );
+  print!(
+    "      random seek: {chunk_ms:.2} ms chunk setup + {group_ms:.2} ms decode (groups + keyframe) + {apply_ms:.2} ms apply; hops fwd/back ms:"
+  );
+  for (d, fwd, back) in near {
+    print!(" {d:+}: {fwd:.2}/{back:.2}");
+  }
+  println!();
 }

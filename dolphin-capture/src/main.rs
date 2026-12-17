@@ -1,9 +1,9 @@
 //! ```text
 //! capture discover [--pid N] [--seconds 3]
-//! capture record --out FILE [--addr 0x80xxxxxx] [--format raw|delta] [--frames N] [--seconds N]
+//! capture record --out FILE [--addr 0x80xxxxxx] [--format delta|raw] [--frames N] [--seconds N]
 //!                [--pid N] [--threads N] [--level N]
 //!                [--page-size N] [--chunk-frames N] [--group-frames N] [--budget MULT]
-//!                [--shuffle] [--keep-render] [--exclude ADDR:LEN]...   (delta only)
+//!                [--key-segment BYTES] [--shuffle] [--keep-render] [--exclude ADDR:LEN]...   (delta only)
 //! ```
 //! With `-- CMD ARGS...` (last), `record` spawns Dolphin itself, attaches as soon as its CPU
 //! thread exists, and terminates it when the capture ends.
@@ -62,7 +62,7 @@ mod linux {
     pid: Option<i32>,
     addr: Option<u32>,
     out: Option<String>,
-    delta: bool,
+    raw: bool,
     frames: Option<u64>,
     seconds: Option<u32>,
     threads: Option<usize>,
@@ -73,6 +73,7 @@ mod linux {
     shuffle: bool,
     keep_render: bool,
     group_frames: Option<usize>,
+    key_segment: Option<usize>,
     budget: Option<usize>,
     exclude: Vec<(u32, u32)>,
     discover_seconds: Option<f64>,
@@ -95,7 +96,7 @@ mod linux {
           a.addr = u32::from_str_radix(val()?.trim_start_matches("0x"), 16).ok();
         }
         "--out" => a.out = Some(val()?),
-        "--format" => a.delta = val()? == "delta",
+        "--format" => a.raw = val()? == "raw",
         "--frames" => a.frames = val()?.parse().ok(),
         "--seconds" => {
           let v = val()?;
@@ -110,6 +111,7 @@ mod linux {
         "--shuffle" => a.shuffle = true,
         "--keep-render" => a.keep_render = true,
         "--group-frames" => a.group_frames = val()?.parse().ok(),
+        "--key-segment" => a.key_segment = val()?.parse().ok(),
         "--budget" => a.budget = val()?.parse().ok(),
         "--exclude" => {
           let v = val()?;
@@ -187,7 +189,7 @@ mod linux {
     let threads = a
       .threads
       .unwrap_or_else(|| thread::available_parallelism().map_or(4, |n| n.get().min(8)));
-    let workers = if a.delta { 1 } else { threads };
+    let workers = if !a.raw { 1 } else { threads };
     let nbuf = workers * 2 + 3;
 
     let (free_tx, free_rx) = channel::<Vec<u8>>();
@@ -197,11 +199,12 @@ mod linux {
     let (job_tx, job_rx) = sync_channel::<Job>(nbuf);
     let file = BufWriter::with_capacity(1 << 20, File::create(&out)?);
 
-    let consumer: thread::JoinHandle<io::Result<()>> = if a.delta {
+    let consumer: thread::JoinHandle<io::Result<()>> = if !a.raw {
       let mut cfg = Config::new(mem_size);
       cfg.page_size = a.page_size.unwrap_or(cfg.page_size);
       cfg.chunk_frames = a.chunk_frames.unwrap_or(cfg.chunk_frames);
       cfg.group_frames = a.group_frames.unwrap_or(cfg.group_frames);
+      cfg.key_segment = a.key_segment.unwrap_or(cfg.key_segment);
       cfg.max_chain_bytes = a.budget.unwrap_or(0) * mem_size;
       cfg.zstd_level = a.level.unwrap_or(cfg.zstd_level);
       cfg.shuffle = a.shuffle;

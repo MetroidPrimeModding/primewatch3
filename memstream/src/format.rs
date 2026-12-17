@@ -3,10 +3,10 @@
 //! ```text
 //! file    := Header Chunk* Index Trailer
 //! Header  := MAGIC, mem_size u64, page_size u32, shuffle u8, pad u8, group_frames u16,
-//!            n_excluded u32, n_excluded * (start u64, end u64)
+//!            key_segment u32, n_excluded u32, n_excluded * (start u64, end u64)
 //! Chunk   := frame_count u32, meta_raw u32, meta_comp u32, key_comp u32, n_groups u32,
-//!            n_groups * (raw u32, comp u32),
-//!            zstd(meta), zstd(keyframe), zstd(group)*
+//!            n_groups * (raw u32, comp u32), n_key_segments * (comp u32),
+//!            zstd(meta), zstd(key segment)*, zstd(group)*
 //! Index   := n u32, then n * (offset u64, frame_count u32)
 //! Trailer := index_offset u64, MAGIC
 //! ```
@@ -15,6 +15,10 @@
 //! later frame is a sparse XOR delta against its predecessor. Deltas are split into groups of
 //! `group_frames`, each its own zstd frame, so a seek decompresses only the groups between the
 //! keyframe and the target and a long keyframe interval stays cheap to seek in.
+//!
+//! The keyframe is cut into `key_segment`-byte pieces (the last may be shorter), each its own
+//! zstd frame, so it can be decoded on several threads; `n_key_segments` follows from
+//! `mem_size` and `key_segment`, and `key_comp` is the sum of their sizes. 0 means one segment.
 //!
 //! `meta` (all varints): per frame `frame_no` (zigzag delta vs previous frame in the chunk,
 //! absolute for the first), `flags` (u8), and for non-keyframes `n_pages` followed by page
@@ -25,8 +29,8 @@
 
 use std::ops::Range;
 
-pub const MAGIC: &[u8; 8] = b"MSTRM002";
-pub const FIXED_HEADER_LEN: usize = 24;
+pub const MAGIC: &[u8; 8] = b"MSTRM003";
+pub const FIXED_HEADER_LEN: usize = 28;
 pub const CHUNK_HEADER_LEN: usize = 20;
 pub const TRAILER_LEN: u64 = 16;
 
@@ -44,6 +48,9 @@ pub struct Config {
   /// Delta frames per independently compressed group.
   pub group_frames: usize,
   pub zstd_level: i32,
+  /// Keyframe segment size in bytes (0 = whole keyframe in one zstd frame). Smaller segments
+  /// decode in parallel but lose matches across segment boundaries.
+  pub key_segment: usize,
   /// Byte-plane shuffle within each page. Groups the mostly-zero high bytes of
   /// big-endian word XORs together.
   pub shuffle: bool,
@@ -64,6 +71,7 @@ impl Config {
       max_chain_bytes: 0,
       group_frames: 15,
       zstd_level: 3,
+      key_segment: 1 << 20,
       shuffle: false,
       long_window: false,
       exclude: Vec::new(),
@@ -75,6 +83,7 @@ impl Config {
       && self.page_size.is_multiple_of(4)
       && self.mem_size.is_multiple_of(self.page_size)
       && self.chunk_frames >= 1
+      && self.key_segment.is_multiple_of(self.page_size)
       && (1..=u16::MAX as usize).contains(&self.group_frames)
       && self
         .exclude
@@ -99,6 +108,17 @@ impl Config {
       }
     }
     out
+  }
+
+  pub fn key_segment_len(&self) -> usize {
+    match self.key_segment {
+      0 => self.mem_size,
+      n => n.min(self.mem_size),
+    }
+  }
+
+  pub fn key_segments(&self) -> usize {
+    self.mem_size.div_ceil(self.key_segment_len())
   }
 
   pub fn header_len(&self) -> u64 {

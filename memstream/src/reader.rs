@@ -1,6 +1,8 @@
 use crate::format::*;
+use crate::par::{default_threads, par_map};
 use crate::varint;
 use std::io::{self, Read, Seek, SeekFrom};
+use std::time::{Duration, Instant};
 
 struct FrameEntry {
   frame_no: u64,
@@ -22,11 +24,25 @@ struct Loaded {
   frames: Vec<FrameEntry>,
   pages: Vec<u32>,
   groups: Vec<GroupInfo>,
+  /// Compressed keyframe segments, taken by the first `seek` into the chunk so it can be decoded
+  /// alongside that seek's first groups.
+  key_segs: Option<Vec<Vec<u8>>>,
 }
 
 /// Decompressed groups kept around; two so that stepping back and forth across a group
 /// boundary doesn't thrash.
 const GROUP_CACHE: usize = 2;
+
+/// Cumulative cost of the slow paths of `seek`, for benchmarking.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct ReadStats {
+  pub chunk_loads: u64,
+  /// Reading and parsing a chunk's header and meta.
+  pub chunk_time: Duration,
+  pub group_loads: u64,
+  /// Wall time spent decompressing groups, including the keyframe decoded alongside them.
+  pub group_time: Duration,
+}
 
 pub struct Reader<R: Read + Seek> {
   r: R,
@@ -39,6 +55,8 @@ pub struct Reader<R: Read + Seek> {
   /// Frame index within the loaded chunk that `mem` currently holds.
   cur: usize,
   mem: Vec<u8>,
+  stats: ReadStats,
+  threads: usize,
 }
 
 fn u32_at(b: &[u8], i: usize) -> u32 {
@@ -60,6 +78,7 @@ impl<R: Read + Seek> Reader<R> {
     cfg.page_size = u32_at(&head, 16) as usize;
     cfg.shuffle = head[20] != 0;
     cfg.group_frames = u16::from_le_bytes([head[22], head[23]]) as usize;
+    cfg.key_segment = u32_at(&head, 24) as usize;
     let n_excl = u32_at(&head, FIXED_HEADER_LEN) as usize;
     let mut raw = vec![0u8; n_excl * 16];
     r.read_exact(&mut raw)?;
@@ -100,6 +119,8 @@ impl<R: Read + Seek> Reader<R> {
       loaded: None,
       cache: Vec::new(),
       cur: 0,
+      stats: ReadStats::default(),
+      threads: default_threads(),
     })
   }
 
@@ -109,6 +130,15 @@ impl<R: Read + Seek> Reader<R> {
 
   pub fn frame_count(&self) -> u64 {
     self.total_frames
+  }
+
+  /// Worker threads used to decompress groups (and the keyframe) during a `seek`; 1 is serial.
+  pub fn set_threads(&mut self, n: usize) {
+    self.threads = n.max(1);
+  }
+
+  pub fn stats(&self) -> ReadStats {
+    self.stats
   }
 
   /// Memory as of the most recent `seek`.
@@ -125,7 +155,8 @@ impl<R: Read + Seek> Reader<R> {
 
   /// Positions on sequence index `idx` and returns that frame's memory. Moving within the
   /// loaded chunk (forward or backward) only XORs the pages that changed, decompressing the
-  /// groups it passes through; crossing into another chunk decompresses its keyframe.
+  /// groups it passes through (in parallel batches); crossing into another chunk also
+  /// decompresses its keyframe.
   pub fn seek(&mut self, idx: u64) -> io::Result<&[u8]> {
     if idx >= self.total_frames {
       return Err(io::Error::other("frame index out of range"));
@@ -136,49 +167,102 @@ impl<R: Read + Seek> Reader<R> {
       self.load_chunk(c)?;
     }
 
-    let ps = self.cfg.page_size;
     let gf = self.cfg.group_frames;
     // XOR is its own inverse: re-applying delta k undoes the move from k-1 to k.
-    let order: Box<dyn Iterator<Item = usize>> = if target > self.cur {
-      Box::new(self.cur + 1..=target)
+    let forward = target > self.cur;
+    let (lo, hi) = if forward {
+      (self.cur + 1, target)
     } else {
-      Box::new((target + 1..=self.cur).rev())
+      (target + 1, self.cur)
     };
-    for k in order {
-      let ci = self.ensure_group((k - 1) / gf)?;
-      let l = self.loaded.as_ref().unwrap();
-      let f = &l.frames[k];
-      let data = &self.cache[ci].1;
-      for (n, &p) in l.pages[f.pages.clone()].iter().enumerate() {
-        let src = &data[f.data_off + n * ps..f.data_off + (n + 1) * ps];
-        xor_into(&mut self.mem[p as usize * ps..(p as usize + 1) * ps], src);
+    let mut groups: Vec<usize> = if lo <= hi {
+      ((lo - 1) / gf..=(hi - 1) / gf).collect()
+    } else {
+      Vec::new()
+    };
+    if !forward {
+      groups.reverse();
+    }
+
+    let mut key = self.loaded.as_mut().unwrap().key_segs.take();
+    let batch_len = self.threads;
+    let mut batches: Vec<&[usize]> = groups.chunks(batch_len).collect();
+    if batches.is_empty() && key.is_some() {
+      batches.push(&[]);
+    }
+    for batch in batches {
+      let mut slots: Vec<(usize, Option<Vec<u8>>)> =
+        batch.iter().map(|&g| (g, self.take_cached(g))).collect();
+      let mut jobs = Vec::new();
+      for (i, (g, data)) in slots.iter().enumerate() {
+        if data.is_none() {
+          jobs.push(self.read_group(i, *g)?);
+        }
       }
+      let t = Instant::now();
+      let key_segs = key.take();
+      let decoded = decode_all(
+        jobs,
+        key_segs.as_deref().map(|k| (k, &mut self.mem[..])),
+        self.cfg.key_segment_len(),
+        self.threads,
+        self.cfg.shuffle.then_some(self.cfg.page_size),
+      )?;
+      for (i, data) in decoded {
+        slots[i].1 = Some(data);
+      }
+      self.stats.group_time += t.elapsed();
+
+      let ps = self.cfg.page_size;
+      let l = self.loaded.as_ref().unwrap();
+      for (g, data) in &slots {
+        let data = data.as_ref().unwrap();
+        let (first, last) = (g * gf + 1, (g + 1) * gf);
+        let ks = first.max(lo)..=last.min(hi);
+        let apply = |k: usize, mem: &mut [u8]| {
+          let f = &l.frames[k];
+          for (n, &p) in l.pages[f.pages.clone()].iter().enumerate() {
+            let src = &data[f.data_off + n * ps..f.data_off + (n + 1) * ps];
+            xor_into(&mut mem[p as usize * ps..(p as usize + 1) * ps], src);
+          }
+        };
+        if forward {
+          ks.for_each(|k| apply(k, &mut self.mem));
+        } else {
+          ks.rev().for_each(|k| apply(k, &mut self.mem));
+        }
+      }
+      for (g, data) in slots {
+        self.cache.push((g, data.unwrap()));
+      }
+      let excess = self.cache.len().saturating_sub(GROUP_CACHE);
+      self.cache.drain(..excess);
     }
     self.cur = target;
     Ok(&self.mem)
   }
 
-  /// Returns the `self.cache` index holding group `g` of the loaded chunk.
-  fn ensure_group(&mut self, g: usize) -> io::Result<usize> {
-    if let Some(i) = self.cache.iter().position(|(n, _)| *n == g) {
-      return Ok(i);
-    }
+  fn take_cached(&mut self, g: usize) -> Option<Vec<u8>> {
+    let i = self.cache.iter().position(|(n, _)| *n == g)?;
+    Some(self.cache.remove(i).1)
+  }
+
+  /// Reads group `g`'s compressed bytes; `slot` is echoed back so the caller can match results.
+  fn read_group(&mut self, slot: usize, g: usize) -> io::Result<Job> {
     let info = &self.loaded.as_ref().unwrap().groups[g];
     self.r.seek(SeekFrom::Start(info.file_off))?;
     let mut comp = vec![0u8; info.comp];
     self.r.read_exact(&mut comp)?;
-    let mut data = zstd::bulk::decompress(&comp, info.raw)?;
-    if self.cfg.shuffle {
-      unshuffle_pages(&mut data, self.cfg.page_size);
-    }
-    if self.cache.len() >= GROUP_CACHE {
-      self.cache.remove(0);
-    }
-    self.cache.push((g, data));
-    Ok(self.cache.len() - 1)
+    self.stats.group_loads += 1;
+    Ok(Job {
+      slot,
+      comp,
+      raw: info.raw,
+    })
   }
 
   fn load_chunk(&mut self, c: usize) -> io::Result<()> {
+    let t = Instant::now();
     let (off, count, _) = self.chunks[c];
     self.r.seek(SeekFrom::Start(off))?;
     let mut h = [0u8; CHUNK_HEADER_LEN];
@@ -189,13 +273,15 @@ impl<R: Read + Seek> Reader<R> {
       u32_at(&h, 12) as usize,
       u32_at(&h, 16) as usize,
     );
-    let mut table = vec![0u8; n_groups * 8];
+    let n_key = self.cfg.key_segments();
+    let mut table = vec![0u8; n_groups * 8 + n_key * 4];
     self.r.read_exact(&mut table)?;
     let mut comp = vec![0u8; meta_comp + key_comp];
     self.r.read_exact(&mut comp)?;
 
     let mut file_off = off + (CHUNK_HEADER_LEN + table.len() + comp.len()) as u64;
-    let groups: Vec<GroupInfo> = table
+    let (group_table, key_table) = table.split_at(n_groups * 8);
+    let groups: Vec<GroupInfo> = group_table
       .chunks_exact(8)
       .map(|e| {
         let g = GroupInfo {
@@ -209,10 +295,6 @@ impl<R: Read + Seek> Reader<R> {
       .collect();
 
     let meta = zstd::bulk::decompress(&comp[..meta_comp], meta_raw)?;
-    let mut key = zstd::bulk::decompress(&comp[meta_comp..], self.cfg.mem_size)?;
-    if self.cfg.shuffle {
-      unshuffle_pages(&mut key, self.cfg.page_size);
-    }
 
     let ps = self.cfg.page_size;
     let gf = self.cfg.group_frames;
@@ -249,7 +331,15 @@ impl<R: Read + Seek> Reader<R> {
       return Err(io::Error::other("corrupt chunk: group count mismatch"));
     }
 
-    self.mem.copy_from_slice(&key);
+    let mut rest = &comp[meta_comp..];
+    let mut key_segs = Vec::with_capacity(n_key);
+    for e in key_table.chunks_exact(4) {
+      let (seg, tail) = rest
+        .split_at_checked(u32_at(e, 0) as usize)
+        .ok_or_else(|| io::Error::other("corrupt chunk: key segment table"))?;
+      key_segs.push(seg.to_vec());
+      rest = tail;
+    }
     self.cur = 0;
     self.cache.clear();
     self.loaded = Some(Loaded {
@@ -257,7 +347,10 @@ impl<R: Read + Seek> Reader<R> {
       frames,
       pages,
       groups,
+      key_segs: Some(key_segs),
     });
+    self.stats.chunk_loads += 1;
+    self.stats.chunk_time += t.elapsed();
     Ok(())
   }
 }
@@ -268,4 +361,64 @@ fn unshuffle_pages(data: &mut [u8], page_size: usize) {
     unshuffle4(page, &mut tmp);
     page.copy_from_slice(&tmp);
   }
+}
+
+struct Job {
+  slot: usize,
+  comp: Vec<u8>,
+  raw: usize,
+}
+
+enum Task<'a> {
+  Key(&'a [u8], &'a mut [u8]),
+  Group(&'a Job),
+}
+
+fn decode_task(task: Task, unshuffle: Option<usize>) -> io::Result<Option<(usize, Vec<u8>)>> {
+  match task {
+    Task::Key(comp, out) => {
+      if zstd::bulk::decompress_to_buffer(comp, out)? != out.len() {
+        return Err(io::Error::other("corrupt chunk: short keyframe segment"));
+      }
+      if let Some(ps) = unshuffle {
+        unshuffle_pages(out, ps);
+      }
+      Ok(None)
+    }
+    Task::Group(job) => {
+      let mut data = zstd::bulk::decompress(&job.comp, job.raw)?;
+      if let Some(ps) = unshuffle {
+        unshuffle_pages(&mut data, ps);
+      }
+      Ok(Some((job.slot, data)))
+    }
+  }
+}
+
+/// Decompresses `jobs`, and the keyframe segments into `key.1` if given, on up to `threads`
+/// threads. Returns `(slot, data)` per job.
+fn decode_all(
+  jobs: Vec<Job>,
+  key: Option<(&[Vec<u8>], &mut [u8])>,
+  key_segment: usize,
+  threads: usize,
+  unshuffle: Option<usize>,
+) -> io::Result<Vec<(usize, Vec<u8>)>> {
+  let mut tasks: Vec<Task> = Vec::new();
+  if let Some((segs, out)) = key {
+    // Segments are queued first: they're the longest tasks.
+    tasks.extend(
+      segs
+        .iter()
+        .zip(out.chunks_mut(key_segment))
+        .map(|(c, o)| Task::Key(c, o)),
+    );
+  }
+  tasks.extend(jobs.iter().map(Task::Group));
+  Ok(
+    par_map(tasks, threads, |t| decode_task(t, unshuffle))?
+      .into_iter()
+      .flatten()
+      .collect(),
+  )
 }

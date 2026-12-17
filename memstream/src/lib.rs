@@ -6,6 +6,7 @@
 //! - [`synth`]: deterministic fake gameplay, for tests and benchmarks without a capture.
 
 pub mod format;
+mod par;
 pub mod rawcap;
 pub mod reader;
 pub mod recorder;

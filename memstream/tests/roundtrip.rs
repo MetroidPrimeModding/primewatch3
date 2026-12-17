@@ -28,19 +28,24 @@ fn configs() -> Vec<Config> {
   let mut out = Vec::new();
   for page_size in [256, 1024, 4096] {
     for shuffle in [false, true] {
-      for (chunk_frames, group_frames, budget) in [
+      for (i, (chunk_frames, group_frames, budget)) in [
         (1, 1, 0),
         (7, 3, 0),
         (25, 4, 20 * 4096),
         (1000, 30, 0),
         (50, 1, 0),
-      ] {
+      ]
+      .into_iter()
+      .enumerate()
+      {
         let mut c = Config::new(MEM);
         c.page_size = page_size;
         c.shuffle = shuffle;
         c.chunk_frames = chunk_frames;
         c.group_frames = group_frames;
         c.max_chain_bytes = budget;
+        // MEM isn't a multiple of 3 pages, so the last segment is short.
+        c.key_segment = [0, page_size, 3 * page_size][i % 3];
         out.push(c);
       }
     }
@@ -181,4 +186,29 @@ fn excluding_a_noisy_region_shrinks_the_stream() {
   // synth's particle region (last 8 KiB) changes every frame
   cfg.exclude = vec![MEM - 8 * 1024..MEM];
   assert!(record(cfg, &src).len() < plain);
+}
+
+#[test]
+fn keyframe_encoding_is_thread_count_independent() {
+  let src = frames(30);
+  let encode = |threads| {
+    let mut cfg = Config::new(MEM);
+    cfg.key_segment = 4096;
+    cfg.chunk_frames = 10;
+    let mut r = Recorder::new(Vec::new(), cfg).unwrap();
+    r.set_threads(threads);
+    for (i, f) in src.iter().enumerate() {
+      r.push_frame(i as u64, 0, f).unwrap();
+    }
+    r.finish().unwrap()
+  };
+  let one = encode(1);
+  assert!(one == encode(5));
+  let mut rd = Reader::open(Cursor::new(one)).unwrap();
+  for threads in [1, 3] {
+    rd.set_threads(threads);
+    for i in [29, 0, 15, 11, 3] {
+      assert!(rd.seek(i).unwrap() == &src[i as usize][..]);
+    }
+  }
 }
