@@ -2319,6 +2319,7 @@ dependencies = [
  "glam",
  "libc",
  "log",
+ "memstream",
  "pollster",
  "rfd",
  "rhai",

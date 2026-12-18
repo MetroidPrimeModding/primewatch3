@@ -439,10 +439,11 @@ impl AppWindow {
             egui::MenuBar::new().ui(ui, |ui| {
               let attached = fs.reader.as_ref().map_or(-1, |r| r.pid());
 
-              let source_title = match fs.reader.as_ref() {
-                Some(r) if r.is_synced() => format!("Attached ({attached}, frame sync)"),
-                Some(_) => format!("Attached ({attached}, polling)"),
-                None => "Detached".to_string(),
+              let source_title = match (fs.reader.as_ref(), fs.playback.as_ref()) {
+                (Some(r), _) if r.is_synced() => format!("Attached ({attached}, frame sync)"),
+                (Some(_), _) => format!("Attached ({attached}, polling)"),
+                (None, Some(p)) => format!("Recording ({})", p.name()),
+                (None, None) => "Detached".to_string(),
               };
               ui.menu_button(source_title, |ui| {
                 ui.menu_button("Attach", |ui| {
@@ -456,10 +457,11 @@ impl AppWindow {
                     }
                   }
                 });
-                if ui
-                  .add_enabled(attached > 0, egui::Button::new("Detach"))
-                  .clicked()
-                {
+                let (open, close) = match fs.playback {
+                  Some(_) => (true, "Close recording"),
+                  None => (attached > 0, "Detach"),
+                };
+                if ui.add_enabled(open, egui::Button::new(close)).clicked() {
                   results.menu_actions.push(MenuAction::Detach);
                 }
                 if ui.button("Load from file…").clicked() {
@@ -831,6 +833,10 @@ impl AppWindow {
             .world
             .render_status_windows(ctx, ui, fs.inspector.exact_values);
         });
+    }
+
+    if let Some(playback) = fs.playback.as_mut() {
+      playback.seek_bar(egui_ctx);
     }
 
     // Ephemeral notifications, on top of everything else.

@@ -13,6 +13,7 @@ mod input;
 mod menu_action;
 mod objects_window;
 mod patterned_window;
+mod playback;
 mod raw_data_view;
 mod scripting;
 pub(crate) mod settings;
@@ -45,6 +46,7 @@ use crate::app::scripting::{CustomInspectorWindow, ScriptManager};
 use app_window::AppWindow;
 use input::InputState;
 use objects_window::WatchedEditorId;
+use playback::{Playback, Update};
 
 /// Build the event loop and run the app.
 pub fn run() -> Result<(), Box<dyn Error>> {
@@ -63,6 +65,8 @@ pub fn run() -> Result<(), Box<dyn Error>> {
 struct FrameState<'a> {
   dolphin: &'a mut DolphinMemoryAccess,
   reader: &'a mut Option<LiveReader>,
+  /// Never `Some` at the same time as `reader`.
+  playback: &'a mut Option<Playback>,
   mem: &'a mut GameMemory,
   structs: &'a mut GameStructs,
   /// The revision this frame was read as: `version_override`, else `detected_version`.
@@ -100,6 +104,7 @@ struct App {
   /// Only used to find Dolphin processes; `reader` does the reading.
   dolphin: DolphinMemoryAccess,
   reader: Option<LiveReader>,
+  playback: Option<Playback>,
   structs: GameStructs,
   detected_version: Option<GameVersion>,
   version_override: Option<GameVersion>,
@@ -203,6 +208,7 @@ impl App {
       mem,
       dolphin,
       reader,
+      playback: None,
       structs,
       detected_version: None,
       version_override: None,
@@ -289,6 +295,7 @@ impl App {
       mem,
       dolphin,
       reader,
+      playback,
       structs,
       detected_version,
       version_override,
@@ -324,6 +331,22 @@ impl App {
       // While detached the last snapshot (or loaded dump) stays.
       if let Some(reader) = reader {
         reader.take_latest(&mut mem.data);
+      }
+    }
+    window.world.set_scrubbing(playback.is_some());
+    if let Some(playback) = playback {
+      playback.tick(dt);
+      match playback.load(&mut mem.data[..]) {
+        Ok(update @ (Update::Opened | Update::Jumped)) => {
+          // The trail otherwise sorts itself out by in-game time.
+          if update == Update::Opened {
+            window.world.clear_position_trail();
+          }
+          // Built up from consecutive frames.
+          patterned_window::clear_history(&window.egui_ctx);
+        }
+        Ok(_) => {}
+        Err(e) => toasts.error(format!("Failed to read recording: {e}")),
       }
     }
 
@@ -407,6 +430,7 @@ impl App {
     let mut fs = FrameState {
       dolphin,
       reader,
+      playback,
       mem,
       structs,
       version,

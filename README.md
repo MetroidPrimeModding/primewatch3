@@ -12,6 +12,8 @@ Dolphin. Works on Windows; Linux and MacOS require a custom build of Dolphin.
 - It should automatically detect and attach to a running Dolphin. If you are running multiple
   instances, you will need to manually select which Dolphin to attach to.
 - Load a memory dump (`mem1.raw` MEM1 image) to inspect a game state offline.
+- Load a `.mstrm` frame-by-frame recording (same "Load from file…" menu) and scrub through it with
+  the seek bar at the bottom. Space plays or pauses; comma and period step one frame.
 
 ### 3D world view
 

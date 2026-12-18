@@ -222,6 +222,7 @@ pub struct WorldRenderer {
   pub position_trail_icons: bool,
   pub position_trail_color: TrailColorMode,
   position_trail: trail::PositionTrail,
+  scrubbing: bool,
   /// Whether the predicted beam-shot line is drawn. Toggled from the Tools menu.
   pub shot_path_enabled: bool,
   shot_ray: Option<shot_path::ShotRay>,
@@ -327,6 +328,7 @@ impl WorldRenderer {
       position_trail_icons: settings.position_trail_icons,
       position_trail_color: settings.position_trail_color,
       position_trail: trail::PositionTrail::default(),
+      scrubbing: false,
       shot_path_enabled: settings.shot_path_enabled,
       shot_ray: None,
       velocity_display: settings.velocity_display,
@@ -450,6 +452,19 @@ impl WorldRenderer {
       ghost.velocity = player.velocity;
       ghost.is_morphed = player.is_morphed;
     }
+  }
+
+  /// Whether memory comes from a recording being scrubbed, which changes how the position trail
+  /// treats time going backwards. Changing it clears the trail.
+  pub fn set_scrubbing(&mut self, scrubbing: bool) {
+    if self.scrubbing != scrubbing {
+      self.scrubbing = scrubbing;
+      self.position_trail.clear();
+    }
+  }
+
+  pub fn clear_position_trail(&mut self) {
+    self.position_trail.clear();
   }
 
   /// The Ctrl+`1..5` branch of `PrimeWatch::processInput`: disable ghost slot `i`.
@@ -592,7 +607,12 @@ impl WorldRenderer {
     }
     if self.position_trail_enabled {
       if let (Some(igt), Some(state)) = (self.igt, self.player_movement_state) {
-        self.position_trail.record(igt, self.player.position, state);
+        let position = self.player.position;
+        if self.scrubbing {
+          self.position_trail.record_scrubbing(igt, position, state);
+        } else {
+          self.position_trail.record(igt, position, state);
+        }
       }
     } else {
       self.position_trail.clear();

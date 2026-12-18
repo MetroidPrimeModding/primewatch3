@@ -171,6 +171,15 @@ impl<R: Read + Seek> Reader<R> {
   /// groups it passes through (in parallel batches); crossing into another chunk also
   /// decompresses its keyframe.
   pub fn seek(&mut self, idx: u64) -> io::Result<&[u8]> {
+    if let Err(e) = self.apply_to(idx) {
+      // `mem` may be partly updated, so the next seek must start from a keyframe.
+      self.loaded = None;
+      return Err(e);
+    }
+    Ok(&self.mem)
+  }
+
+  fn apply_to(&mut self, idx: u64) -> io::Result<()> {
     if idx >= self.total_frames {
       return Err(io::Error::other("frame index out of range"));
     }
@@ -252,7 +261,7 @@ impl<R: Read + Seek> Reader<R> {
       self.cache.drain(..excess);
     }
     self.cur = target;
-    Ok(&self.mem)
+    Ok(())
   }
 
   fn take_cached(&mut self, g: usize) -> Option<Vec<u8>> {

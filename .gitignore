@@ -10,3 +10,5 @@
 # ignore mcp.json for the moment
 .mcp.json
 profile.json.gz
+# local recordings
+*.mstrm
