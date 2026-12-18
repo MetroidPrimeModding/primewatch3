@@ -8,4 +8,5 @@ pub mod globals;
 pub mod live_reader;
 pub mod math_utils;
 pub mod resource_names;
+pub mod shared_frames;
 pub mod symbols;

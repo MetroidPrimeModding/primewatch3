@@ -1,7 +1,7 @@
 use std::fs;
 use std::io::Read;
 
-use crate::mem::live_reader::{Image, blank_image};
+use crate::mem::shared_frames::Image;
 
 pub struct GameMemory {
   /// Local mirror of Dolphin's emulated MEM1 (~24 MiB).
@@ -11,7 +11,7 @@ pub struct GameMemory {
 impl GameMemory {
   pub fn new() -> Self {
     GameMemory {
-      data: blank_image(),
+      data: Image::blank(),
     }
   }
 

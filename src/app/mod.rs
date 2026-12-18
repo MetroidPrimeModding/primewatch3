@@ -241,9 +241,9 @@ impl App {
     }
     self.last_dolphin_poll = Instant::now();
 
-    if let Some(pid) = self.reader.as_ref().map(LiveReader::pid) {
-      if !self.dolphin.is_process_alive(pid) {
-        println!("Dolphin process exited; scanning for a new instance");
+    if let Some(reader) = self.reader.as_mut() {
+      if !self.dolphin.is_process_alive(reader.pid()) || !reader.is_running() {
+        println!("Lost Dolphin; scanning for a new instance");
         self.reader = None;
         self
           .toasts
