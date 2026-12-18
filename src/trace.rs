@@ -2,11 +2,7 @@
 //! physics state, read from Dolphin's shared memory. For debugging
 //! `scripts/aether_depth.rhai` against real frames (frame-advance in Dolphin).
 //!
-//! Dolphin's frames aren't observable from outside, so this polls fast and emits
-//! a row whenever the tracked state changes. Under frame advance that is one row
-//! per emulated frame. A frame that changes nothing produces no row, and at
-//! full speed a poll can straddle two frames and merge them, so use frame
-//! advance.
+//! Frame-synchronous: one row per emulated frame.
 
 use std::fmt::Write as _;
 use std::io::Write as _;
@@ -14,29 +10,34 @@ use std::time::{Duration, Instant};
 
 use crate::app::{DEFS_DIR, load_defs};
 use crate::ctx::Ctx;
+#[cfg(any(target_os = "linux", windows))]
 use crate::mem::dolphin_memory::DolphinMemoryAccess;
 use crate::mem::game_memory::GameMemory;
 use crate::mem::game_version::GameVersion;
 use crate::mem::globals::{get_state_manager, get_tweak_player};
 use crate::mem::math_utils::{read_as_transform, read_as_vec3};
 use crate::structs::prime_structs::{GameInstance, GameStructs};
+#[cfg(target_os = "linux")]
+use dolphin_capture::linux::WatchpointDriver;
+#[cfg(windows)]
+use dolphin_capture::win::WatchpointDriver;
+#[cfg(any(target_os = "linux", windows))]
+use dolphin_capture::{FrameDriver, Poll, stop};
 
-const USAGE: &str = "usage: primewatch3 --trace-player [--rows N] [--out FILE] [--poll-us N]\n\
-  Attach to Dolphin and append a CSV row each time the player's state changes.\n\
-  Defaults: --rows 2000, --out player_trace.csv, --poll-us 500. Ctrl+C stops early;\n\
+const USAGE: &str = "usage: primewatch3 --trace-player [--rows N] [--out FILE]\n\
+  Attach to Dolphin and append a CSV row of the player's state every frame.\n\
+  Defaults: --rows 2000, --out player_trace.csv. Ctrl+C stops early;\n\
   rows are flushed as they are written.";
 
 struct Options {
   rows: usize,
   out: String,
-  poll: Duration,
 }
 
 fn parse_options(args: &[String]) -> Result<Options, String> {
   let mut opts = Options {
     rows: 2000,
     out: "player_trace.csv".to_string(),
-    poll: Duration::from_micros(500),
   };
   let mut it = args.iter();
   while let Some(arg) = it.next() {
@@ -48,12 +49,6 @@ fn parse_options(args: &[String]) -> Result<Options, String> {
           .map_err(|e| format!("--rows: {e}"))?
       }
       "--out" => opts.out = value("--out")?.clone(),
-      "--poll-us" => {
-        let us: u64 = value("--poll-us")?
-          .parse()
-          .map_err(|e| format!("--poll-us: {e}"))?;
-        opts.poll = Duration::from_micros(us);
-      }
       other => return Err(format!("unknown argument {other}")),
     }
   }
@@ -74,17 +69,18 @@ pub fn run_if_requested() -> Option<Result<(), String>> {
   Some(parse_options(&rest).and_then(|o| trace(&o)))
 }
 
-fn attach(dolphin: &mut DolphinMemoryAccess) -> Result<(), String> {
-  let pids = dolphin.get_dolphin_pids();
+#[cfg(not(any(target_os = "linux", windows)))]
+fn trace(_: &Options) -> Result<(), String> {
+  Err("--trace-player needs frame sync, which is only available on Linux and Windows".into())
+}
+
+#[cfg(any(target_os = "linux", windows))]
+fn attach() -> Result<WatchpointDriver, String> {
+  let pids = DolphinMemoryAccess::new().get_dolphin_pids();
   match pids.as_slice() {
     [] => Err("no Dolphin process found".into()),
-    [pid] => {
-      if dolphin.attach_to_process(pid.as_u32() as i32) {
-        Ok(())
-      } else {
-        Err(format!("failed to attach to Dolphin pid {pid}"))
-      }
-    }
+    [pid] => WatchpointDriver::attach_retry(Some(pid.as_u32() as i32), None, Duration::ZERO)
+      .map_err(|e| format!("failed to attach to Dolphin pid {pid}: {e}")),
     many => Err(format!(
       "{} Dolphin processes found; close all but one",
       many.len()
@@ -126,26 +122,6 @@ impl PlayerSample {
       sliding_on_wall: player.get_member(ctx, "slidingOnWall")?.read_bool(ctx)?,
       in_water: player.get_member(ctx, "inWaterMovement")?.read_bool(ctx)?,
     })
-  }
-
-  /// Bit-exact: f32 rounding is exactly what we want to see.
-  fn key(&self) -> [u32; 14] {
-    [
-      self.pos.x.to_bits(),
-      self.pos.y.to_bits(),
-      self.pos.z.to_bits(),
-      self.vel.x.to_bits(),
-      self.vel.y.to_bits(),
-      self.vel.z.to_bits(),
-      self.constant_force.z.to_bits(),
-      self.force.z.to_bits(),
-      self.impulse.z.to_bits(),
-      self.movement_state,
-      self.morph_state,
-      self.falling_time.to_bits(),
-      self.step_up.to_bits(),
-      self.step_down.to_bits(),
-    ]
   }
 }
 
@@ -194,13 +170,15 @@ fn overlaps(lo: glam::Vec3, hi: glam::Vec3, area: &Area) -> bool {
   lo.cmple(area.hi).all() && area.lo.cmple(hi).all()
 }
 
+#[cfg(any(target_os = "linux", windows))]
 fn trace(opts: &Options) -> Result<(), String> {
-  let mut dolphin = DolphinMemoryAccess::new();
-  attach(&mut dolphin)?;
+  stop::install_handlers(None);
+  let mut driver = attach()?;
   let mut mem = GameMemory::new();
-  mem.update_from_dolphin(&mut dolphin);
-  let version = GameVersion::detect(&mem)
-    .ok_or("Dolphin has no recognised Prime game loaded (is it running?)")?;
+  let version = driver
+    .version()
+    .and_then(|v| GameVersion::ALL.into_iter().find(|g| g.id() == v.id))
+    .ok_or("Dolphin has no recognised Prime game loaded")?;
 
   let mut structs = GameStructs::new_empty();
   load_defs(&mut structs, version).map_err(|e| format!("load {DEFS_DIR}: {e}"))?;
@@ -209,30 +187,30 @@ fn trace(opts: &Options) -> Result<(), String> {
     std::fs::File::create(&opts.out).map_err(|e| format!("create {}: {e}", opts.out))?,
   );
   eprintln!(
-    "tracing to {} ({} rows max); step frames in Dolphin. Ctrl+C to stop.",
+    "tracing to {} ({} rows max). Ctrl+C to stop.",
     opts.out, opts.rows
   );
 
   let started = Instant::now();
-  let mut last_key: Option<[u32; 14]> = None;
   let mut written = 0usize;
   let mut header_done = false;
 
   while written < opts.rows {
-    mem.update_from_dolphin(&mut dolphin);
+    let poll = driver
+      .poll_frame(&mut mem.data[..], Duration::from_millis(100))
+      .map_err(|e| e.to_string())?;
+    let frame = match poll {
+      Poll::Frame(info) => info.frame_no,
+      Poll::TimedOut => continue,
+      Poll::Ended => break,
+    };
     let ctx = Ctx::new(&structs, &mem, version);
     let sample = get_state_manager(&ctx)
       .and_then(|sm| sm.get_member(&ctx, "player"))
       .and_then(|p| PlayerSample::read(&ctx, &p).map(|s| (p, s)));
     let Some((player, s)) = sample else {
-      std::thread::sleep(opts.poll);
       continue;
     };
-    if last_key == Some(s.key()) {
-      std::thread::sleep(opts.poll);
-      continue;
-    }
-    last_key = Some(s.key());
 
     let areas = read_areas(&ctx);
     let (local_lo, local_hi) = touch_offsets(&ctx, &player).unwrap_or_default();
@@ -251,7 +229,7 @@ fn trace(opts: &Options) -> Result<(), String> {
     let mut line = String::new();
     let _ = write!(
       line,
-      "{written},{},{},{},{},{:#010x},{},{},{},{},{},{},{},{},{},{},{},{},{},{}",
+      "{written},{},{},{},{},{:#010x},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{frame}",
       started.elapsed().as_millis(),
       s.pos.x,
       s.pos.y,
@@ -275,7 +253,6 @@ fn trace(opts: &Options) -> Result<(), String> {
     writeln!(file, "{line}").map_err(|e| e.to_string())?;
     file.flush().map_err(|e| e.to_string())?;
     written += 1;
-    std::thread::sleep(opts.poll);
   }
   eprintln!("wrote {written} rows to {}", opts.out);
   Ok(())
@@ -314,6 +291,6 @@ fn write_header(
   writeln!(
     out,
     "row,ms,x,y,z,z_bits,vx,vy,vz,constant_force_z,force_z,impulse_z,movement_state,morph_state,\
-     falling_time,step_up,step_down,sliding_on_wall,in_water,in_bounds"
+     falling_time,step_up,step_down,sliding_on_wall,in_water,in_bounds,frame"
   )
 }

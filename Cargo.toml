@@ -18,11 +18,11 @@ bstruct = { path = "bstruct" }
 rhai = { version = "1.27", features = ["serde"] }
 
 # gui stuff
-egui = { version = "0.37", features = ["persistence"] }
-egui-wgpu = { version = "0.37", features = ["winit"] }
-egui-winit = "0.37"
-egui_system_font_provider = "0.37"
-egui_extras = { version = "0.37", default-features = false, features = ["svg"] }
+egui = { version = "0.38", features = ["persistence"] }
+egui-wgpu = { version = "0.38", features = ["winit"] }
+egui-winit = "0.38"
+egui_system_font_provider = "0.38"
+egui_extras = { version = "0.38", default-features = false, features = ["svg"] }
 rfd = "0.18"
 
 # serialization
@@ -36,6 +36,9 @@ glam = "0.34"
 pollster = "1.0"
 wgpu = "30"
 winit = "0.30"
+
+[target.'cfg(any(target_os = "linux", windows))'.dependencies]
+dolphin-capture = { path = "dolphin-capture" }
 
 # Windows-only: real Dolphin process attach (OpenProcess / VirtualQueryEx / ReadProcessMemory)
 [target.'cfg(windows)'.dependencies]

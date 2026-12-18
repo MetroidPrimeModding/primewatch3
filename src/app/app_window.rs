@@ -437,12 +437,12 @@ impl AppWindow {
         .show(egui_ctx, |ui| {
           egui::Frame::menu(ui.style()).show(ui, |ui| {
             egui::MenuBar::new().ui(ui, |ui| {
-              let attached = fs.dolphin.get_attached_pid();
+              let attached = fs.reader.as_ref().map_or(-1, |r| r.pid());
 
-              let source_title = if attached > 0 {
-                format!("Attached ({attached})")
-              } else {
-                "Detached".to_string()
+              let source_title = match fs.reader.as_ref() {
+                Some(r) if r.is_synced() => format!("Attached ({attached}, frame sync)"),
+                Some(_) => format!("Attached ({attached}, polling)"),
+                None => "Detached".to_string(),
               };
               ui.menu_button(source_title, |ui| {
                 ui.menu_button("Attach", |ui| {
@@ -457,7 +457,7 @@ impl AppWindow {
                   }
                 });
                 if ui
-                  .add_enabled(attached != 0, egui::Button::new("Detach"))
+                  .add_enabled(attached > 0, egui::Button::new("Detach"))
                   .clicked()
                 {
                   results.menu_actions.push(MenuAction::Detach);

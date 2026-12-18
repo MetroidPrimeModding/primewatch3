@@ -1,32 +1,21 @@
 use std::fs;
 use std::io::Read;
 
-use crate::mem::dolphin_memory::{DOLPHIN_MEMORY_SIZE, DolphinMemoryAccess};
-
-/// The MEM1 snapshot size, as a `usize`. Single source of truth is
-/// `dolphin_memory::DOLPHIN_MEMORY_SIZE`; this alias keeps the array-length
-/// spelling readable.
-const SNAPSHOT_LEN: usize = DOLPHIN_MEMORY_SIZE;
+use crate::mem::live_reader::{Image, blank_image};
 
 pub struct GameMemory {
-  /// Local mirror of Dolphin's emulated MEM1 (~24 MiB). Heap-allocated: `App`
-  /// holds a `GameMemory` by value next to the wgpu device/surface, and an inline
-  /// `[u8; 0x1800000]` here would overflow the main thread stack on construction.
-  pub data: Box<[u8; SNAPSHOT_LEN]>,
+  /// Local mirror of Dolphin's emulated MEM1 (~24 MiB).
+  pub data: Image,
 }
 
 impl GameMemory {
   pub fn new() -> Self {
-    // Build the zeroed buffer without ever placing a full array on the stack
-    // (`Box::new([0; N])` would). `vec!` allocates straight on the heap.
-    let data = vec![0u8; SNAPSHOT_LEN]
-      .into_boxed_slice()
-      .try_into()
-      .expect("vec is exactly SNAPSHOT_LEN bytes");
-    GameMemory { data }
+    GameMemory {
+      data: blank_image(),
+    }
   }
 
-  /// Read up to `SNAPSHOT_LEN` bytes from `path` into the snapshot, in place. A
+  /// Read up to the snapshot size bytes from `path` into the snapshot, in place. A
   /// file shorter than the snapshot is not an error — the remaining bytes keep
   /// their previous value.
   pub fn load_from_file(&mut self, path: &str) -> Result<(), std::io::Error> {
@@ -45,15 +34,6 @@ impl GameMemory {
     println!("Read {filled:#x} bytes");
 
     Ok(())
-  }
-
-  /// When a live process is attached, copy its MEM1 over the snapshot; when
-  /// detached (`get_attached_pid()` returns `-1`), do nothing and leave whatever
-  /// was last loaded (e.g. a `./mem1.raw` dump) untouched.
-  pub fn update_from_dolphin(&mut self, dolphin: &mut DolphinMemoryAccess) {
-    if dolphin.get_attached_pid() > 0 {
-      dolphin.dolphin_memcpy(&mut self.data[..], 0, DOLPHIN_MEMORY_SIZE);
-    }
   }
 }
 

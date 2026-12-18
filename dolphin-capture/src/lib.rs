@@ -60,6 +60,13 @@ pub struct FrameInfo {
   pub flags: u8,
 }
 
+pub enum Poll {
+  Frame(FrameInfo),
+  TimedOut,
+  /// The emulator's CPU thread or process is gone, or [`stop::requested`] became true.
+  Ended,
+}
+
 pub trait FrameDriver {
   fn mem_size(&self) -> usize;
 
@@ -70,6 +77,9 @@ pub trait FrameDriver {
   ///
   /// `Ok(None)` means capture ended: the emulator exited or [`stop::requested`] became true.
   fn next_frame(&mut self, buf: &mut [u8]) -> io::Result<Option<FrameInfo>>;
+
+  /// Like [`Self::next_frame`], but gives up after `timeout`, e.g. while emulation is paused.
+  fn poll_frame(&mut self, buf: &mut [u8], timeout: std::time::Duration) -> io::Result<Poll>;
 }
 
 pub mod stop {
@@ -90,7 +100,7 @@ pub mod stop {
     request();
   }
 
-  /// Makes SIGINT (and SIGALRM after `seconds`) set the stop flag and interrupt blocking
+  /// Makes SIGINT, SIGTERM, SIGHUP (and SIGALRM after `seconds`) set the stop flag and interrupt blocking
   /// syscalls (no SA_RESTART), so drivers notice promptly.
   #[cfg(unix)]
   pub fn install_handlers(seconds: Option<u32>) {
@@ -99,6 +109,8 @@ pub mod stop {
       let mut sa: libc::sigaction = std::mem::zeroed();
       sa.sa_sigaction = on_signal as extern "C" fn(libc::c_int) as usize;
       libc::sigaction(libc::SIGINT, &sa, std::ptr::null_mut());
+      libc::sigaction(libc::SIGTERM, &sa, std::ptr::null_mut());
+      libc::sigaction(libc::SIGHUP, &sa, std::ptr::null_mut());
       libc::sigaction(libc::SIGALRM, &sa, std::ptr::null_mut());
       if let Some(s) = seconds {
         libc::alarm(s);
@@ -111,8 +123,13 @@ pub mod stop {
   #[cfg(windows)]
   pub fn install_handlers(seconds: Option<u32>) {
     use windows::Win32::System::Console::SetConsoleCtrlHandler;
-    unsafe extern "system" fn on_ctrl(_: u32) -> windows::core::BOOL {
+    unsafe extern "system" fn on_ctrl(event: u32) -> windows::core::BOOL {
       request();
+      // For close/logoff/shutdown the process is killed as soon as this returns, which
+      // would leave the watchpoints armed in Dolphin.
+      if event > 1 {
+        std::thread::sleep(std::time::Duration::from_secs(2));
+      }
       true.into()
     }
     // SAFETY: the handler only stores to an atomic.

@@ -2,6 +2,7 @@
 //! shared borrows) and applied afterwards against the mutable game state.
 
 use super::{FrameState, load_defs};
+use crate::mem::live_reader::LiveReader;
 
 /// Deferred menu action — collected during the egui pass (which only holds
 /// shared borrows) and applied afterwards against the mutable game state.
@@ -22,15 +23,19 @@ pub(super) fn apply_menu_action(action: MenuAction, fs: &mut FrameState) {
     }
     MenuAction::Attach(pid) => {
       *fs.awaiting_dolphin_reconnect = false;
-      if fs.dolphin.attach_to_process(pid as i32) {
-        println!("Attached to Dolphin pid {pid}");
-      } else {
-        eprintln!("Failed to attach to Dolphin pid {pid}");
+      // The old reader must let go first: Dolphin takes only one tracer.
+      *fs.reader = None;
+      match LiveReader::attach(pid as i32) {
+        Ok(r) => {
+          *fs.reader = Some(r);
+          println!("Attached to Dolphin pid {pid}");
+        }
+        Err(e) => eprintln!("Failed to attach to Dolphin pid {pid}: {e}"),
       }
     }
     MenuAction::Detach => {
       *fs.awaiting_dolphin_reconnect = false;
-      fs.dolphin.detach_from_process();
+      *fs.reader = None;
     }
     MenuAction::LoadFromFile => {
       // `rfd` native picker; detach before loading a dump.
@@ -40,7 +45,7 @@ pub(super) fn apply_menu_action(action: MenuAction, fs: &mut FrameState) {
         .pick_file()
       {
         *fs.awaiting_dolphin_reconnect = false;
-        fs.dolphin.detach_from_process();
+        *fs.reader = None;
         match fs.mem.load_from_file(&path.to_string_lossy()) {
           Ok(()) => println!("Loaded {}", path.display()),
           Err(err) => eprintln!("Failed to load {}: {err}", path.display()),

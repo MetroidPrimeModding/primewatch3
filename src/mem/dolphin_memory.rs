@@ -1,3 +1,7 @@
+#[cfg(target_os = "macos")]
+use std::os::fd::FromRawFd;
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+use std::os::fd::{AsRawFd, OwnedFd};
 use sysinfo::{Pid, ProcessRefreshKind, ProcessesToUpdate, System, UpdateKind};
 
 /// Lowercased `exe` file-stem prefix identifying a Dolphin process.
@@ -19,7 +23,6 @@ const DOLPHIN_SHM_SIZE: usize = 0x2040000;
 
 pub struct DolphinMemoryAccess {
   system: System,
-  attached_pid: i32,
 
   // POSIX (Linux + macOS share the shm_open/mmap path).
   #[cfg(any(target_os = "linux", target_os = "macos"))]
@@ -41,7 +44,6 @@ impl DolphinMemoryAccess {
   pub fn new() -> Self {
     Self {
       system: System::new().expect("sysinfo does not support this platform"),
-      attached_pid: -1,
       #[cfg(any(target_os = "linux", target_os = "macos"))]
       emu_ram_address_start: std::ptr::null_mut(),
       #[cfg(target_os = "windows")]
@@ -179,29 +181,27 @@ impl DolphinMemoryAccess {
   }
 
   /// Attach to the Dolphin process `pid`.
-  pub fn attach_to_process(&mut self, pid: i32) -> bool {
+  pub fn attach_to_process(&mut self, pid: i32) -> std::io::Result<()> {
     self.detach_from_process();
 
     #[cfg(any(target_os = "linux", target_os = "macos"))]
     {
-      eprintln!("Dolphin found, PID {}", pid);
-      let file_name = std::ffi::CString::new(format!("/dolphin-emu.{pid}"))
-        .expect("shm name never contains an interior NUL");
-
-      // SAFETY: `file_name` is a valid NUL-terminated C string that outlives the call.
       #[cfg(target_os = "linux")]
-      let fd = unsafe { libc::shm_open(file_name.as_ptr(), libc::O_RDWR, 0o600) };
-      // SAFETY: same as above; macOS `shm_open` is variadic so the mode is passed as c_int.
-      #[cfg(target_os = "macos")]
-      let fd = unsafe { libc::shm_open(file_name.as_ptr(), libc::O_RDWR, 0o600 as libc::c_int) };
+      let fd = OwnedFd::from(dolphin_capture::linux::open_arena(pid)?);
 
-      if fd < 0 {
-        eprintln!(
-          "Failed to open Dolphin shared memory: {}",
-          std::io::Error::last_os_error()
-        );
-        return false;
-      }
+      #[cfg(target_os = "macos")]
+      let fd = {
+        let name = std::ffi::CString::new(format!("/dolphin-emu.{pid}"))
+          .expect("shm name never contains an interior NUL");
+        // SAFETY: `name` is a valid NUL-terminated C string that outlives the call; macOS
+        // `shm_open` is variadic so the mode is passed as c_int.
+        let fd = unsafe { libc::shm_open(name.as_ptr(), libc::O_RDONLY, 0o600 as libc::c_int) };
+        if fd < 0 {
+          return Err(std::io::Error::last_os_error());
+        }
+        // SAFETY: `shm_open` just returned this descriptor to us.
+        unsafe { OwnedFd::from_raw_fd(fd) }
+      };
 
       // SAFETY: `fd` is a valid shm descriptor; requesting a fresh MAP_SHARED mapping of
       // DOLPHIN_SHM_SIZE bytes at a kernel-chosen address.
@@ -209,28 +209,19 @@ impl DolphinMemoryAccess {
         libc::mmap(
           std::ptr::null_mut(),
           DOLPHIN_SHM_SIZE,
-          libc::PROT_READ | libc::PROT_WRITE,
+          libc::PROT_READ,
           libc::MAP_SHARED,
-          fd,
+          fd.as_raw_fd(),
           0,
         )
       };
 
-      // The fd is not needed once the mapping exists.
-      // SAFETY: `fd` is a valid descriptor we own and no longer use.
-      unsafe { libc::close(fd) };
-
       if mem == libc::MAP_FAILED {
-        eprintln!(
-          "Failed to map Dolphin shared memory: {}",
-          std::io::Error::last_os_error()
-        );
-        return false;
+        return Err(std::io::Error::last_os_error());
       }
 
       self.emu_ram_address_start = mem as *mut u8;
-      self.attached_pid = pid;
-      true
+      Ok(())
     }
 
     #[cfg(target_os = "windows")]
@@ -243,19 +234,14 @@ impl DolphinMemoryAccess {
 
       // SAFETY: FFI call; `pid` is passed by value and the access-rights flags are
       // plain bitmasks — no pointers are involved.
-      let handle = match unsafe {
+      let handle = unsafe {
         OpenProcess(
           PROCESS_QUERY_INFORMATION | PROCESS_VM_OPERATION | PROCESS_VM_READ,
           false,
           pid as u32,
         )
-      } {
-        Ok(h) => h,
-        Err(e) => {
-          eprintln!("Failed to open Dolphin process {pid}: {e}");
-          return false;
-        }
-      };
+      }
+      .map_err(std::io::Error::other)?;
 
       self.dolphin_proc_handle = handle.0;
 
@@ -264,14 +250,13 @@ impl DolphinMemoryAccess {
         println!("Detected dolphin isn't running a game. We'll check for it in copy.");
       }
 
-      self.attached_pid = pid;
-      true
+      Ok(())
     }
 
     #[cfg(not(any(target_os = "linux", target_os = "macos", target_os = "windows")))]
     {
       let _ = pid;
-      false
+      Err(std::io::ErrorKind::Unsupported.into())
     }
   }
 
@@ -280,7 +265,6 @@ impl DolphinMemoryAccess {
     #[cfg(any(target_os = "linux", target_os = "macos"))]
     {
       if !self.emu_ram_address_start.is_null() {
-        eprintln!("Closing old shared memory");
         // SAFETY: `emu_ram_address_start` was returned by `mmap` with length
         // DOLPHIN_SHM_SIZE and has not been unmapped yet; we unmap it exactly once.
         let rc = unsafe {
@@ -296,7 +280,6 @@ impl DolphinMemoryAccess {
           );
         }
         self.emu_ram_address_start = std::ptr::null_mut();
-        self.attached_pid = -1;
       }
     }
 
@@ -310,24 +293,12 @@ impl DolphinMemoryAccess {
         let _ = unsafe { CloseHandle(HANDLE(self.dolphin_proc_handle)) };
         self.dolphin_proc_handle = std::ptr::null_mut();
         self.emu_ram_address_start = 0;
-        self.attached_pid = -1;
       }
     }
   }
 
-  pub fn get_attached_pid(&self) -> i32 {
-    self.attached_pid
-  }
-
-  /// Whether the currently attached process is still running. `false` when
-  /// nothing is attached. Lets callers notice a Dolphin process that exited
-  /// on its own (a "natural" disconnect) as opposed to an explicit
-  /// `detach_from_process` call.
-  pub fn is_attached_process_alive(&mut self) -> bool {
-    if self.attached_pid <= 0 {
-      return false;
-    }
-    let pid = Pid::from_u32(self.attached_pid as u32);
+  pub fn is_process_alive(&mut self, pid: i32) -> bool {
+    let pid = Pid::from_u32(pid as u32);
     self.system.refresh_processes_specifics(
       ProcessesToUpdate::Some(&[pid]),
       true,

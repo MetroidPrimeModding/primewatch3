@@ -5,6 +5,7 @@ pub mod game_memory;
 pub mod game_object_utils;
 pub mod game_version;
 pub mod globals;
+pub mod live_reader;
 pub mod math_utils;
 pub mod resource_names;
 pub mod symbols;

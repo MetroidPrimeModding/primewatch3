@@ -1,4 +1,4 @@
-use crate::{FrameDriver, FrameInfo, stop};
+use crate::{FrameDriver, FrameInfo, Poll, stop};
 use std::collections::HashMap;
 use std::ffi::c_void;
 use std::io;
@@ -650,40 +650,56 @@ impl FrameDriver for WatchpointDriver {
   }
 
   fn next_frame(&mut self, buf: &mut [u8]) -> io::Result<Option<FrameInfo>> {
+    loop {
+      match self.poll_frame(buf, Duration::from_millis(100))? {
+        Poll::Frame(info) => return Ok(Some(info)),
+        Poll::Ended => return Ok(None),
+        Poll::TimedOut => {}
+      }
+    }
+  }
+
+  fn poll_frame(&mut self, buf: &mut [u8], timeout: Duration) -> io::Result<Poll> {
     assert_eq!(buf.len(), MEM1_SIZE);
+    let deadline = Instant::now() + timeout;
     loop {
       if self.exited || stop::requested() {
-        return Ok(None);
+        return Ok(Poll::Ended);
       }
+      let now = Instant::now();
+      let wait_ms = deadline.saturating_duration_since(now).as_millis().min(100) as u32;
       let mut ev = DEBUG_EVENT::default();
       // SAFETY: valid out pointer.
-      if let Err(e) = unsafe { WaitForDebugEvent(&mut ev, 100) } {
-        if e.code().0 & 0xFFFF == ERROR_SEM_TIMEOUT {
-          if !self.locked
-            && self.views.len() > MAX_WATCH
-            && self.last_rotate.elapsed() >= ROTATE_AFTER
-          {
-            self.rotate_window();
-          }
-          continue;
+      if let Err(e) = unsafe { WaitForDebugEvent(&mut ev, wait_ms) } {
+        if e.code().0 & 0xFFFF != ERROR_SEM_TIMEOUT {
+          return Err(werr("WaitForDebugEvent", e));
         }
-        return Err(werr("WaitForDebugEvent", e));
+        if !self.locked
+          && self.views.len() > MAX_WATCH
+          && self.last_rotate.elapsed() >= ROTATE_AFTER
+        {
+          self.rotate_window();
+        }
+      } else {
+        match self.handle(&ev, Some(buf))? {
+          Event::Frame => {
+            if !self.locked && verbose() {
+              eprintln!("locked on views {:x?}", self.targets);
+            }
+            self.locked = true;
+            let c = &buf[self.counter_off..self.counter_off + 4];
+            let frame_no = u32::from_be_bytes(c.try_into().unwrap()) as u64;
+            return Ok(Poll::Frame(FrameInfo { frame_no, flags: 0 }));
+          }
+          Event::Exit => {
+            self.exited = true;
+            return Ok(Poll::Ended);
+          }
+          _ => {}
+        }
       }
-      match self.handle(&ev, Some(buf))? {
-        Event::Frame => {
-          if !self.locked && verbose() {
-            eprintln!("locked on views {:x?}", self.targets);
-          }
-          self.locked = true;
-          let c = &buf[self.counter_off..self.counter_off + 4];
-          let frame_no = u32::from_be_bytes(c.try_into().unwrap()) as u64;
-          return Ok(Some(FrameInfo { frame_no, flags: 0 }));
-        }
-        Event::Exit => {
-          self.exited = true;
-          return Ok(None);
-        }
-        _ => {}
+      if Instant::now() >= deadline {
+        return Ok(Poll::TimedOut);
       }
     }
   }

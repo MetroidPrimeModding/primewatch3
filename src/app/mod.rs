@@ -35,6 +35,7 @@ use crate::mem::dolphin_memory::DolphinMemoryAccess;
 use crate::mem::game_memory::GameMemory;
 use crate::mem::game_object_utils::{TUniqueID, get_all_objects};
 use crate::mem::game_version::GameVersion;
+use crate::mem::live_reader::LiveReader;
 use crate::object_filter::ObjectFilter;
 use crate::structs::prime_structs::{GameInstance, GameStructs};
 use crate::toast::Toasts;
@@ -48,22 +49,12 @@ use objects_window::WatchedEditorId;
 /// Build the event loop and run the app.
 pub fn run() -> Result<(), Box<dyn Error>> {
   let event_loop = EventLoop::new()?;
+  // Ctrl+C and friends must go through a normal exit so the watchpoints get cleared.
+  #[cfg(any(target_os = "linux", windows))]
+  dolphin_capture::stop::install_handlers(None);
   let mut app = App::new();
   event_loop.run_app(&mut app)?;
-
-  // Hard-exit without running any destructors.
-  //
-  // egui-winit pulls in `smithay-clipboard`, which spawns a background thread
-  // holding its own wayland `Connection` over the same `wl_display` winit owns.
-  // Dropping `egui_winit::State` (inside `app`) tears down that clipboard state
-  // concurrently with winit's own connection teardown, corrupting libwayland's
-  // proxy object-map (`wl_map_insert_at` crash in `wl_proxy_destroy`). Letting
-  // wgpu drop first doesn't help — the crash is in the clipboard drop itself.
-  // `exiting()` already did the authoritative `ui_state::save`, so nothing on
-  // this path needs Drop: kill the process and let the OS reclaim everything,
-  // including the detached clipboard thread. `process::exit` diverges, so `app`
-  // is simply never dropped.
-  std::process::exit(0);
+  Ok(())
 }
 
 /// The mutable game/UI state `AppWindow::render` needs from the owning [`App`].
@@ -71,6 +62,7 @@ pub fn run() -> Result<(), Box<dyn Error>> {
 /// separate fields (no `App`-owns-`AppWindow`-owns-`App` cycle).
 struct FrameState<'a> {
   dolphin: &'a mut DolphinMemoryAccess,
+  reader: &'a mut Option<LiveReader>,
   mem: &'a mut GameMemory,
   structs: &'a mut GameStructs,
   /// The revision this frame was read as: `version_override`, else `detected_version`.
@@ -105,7 +97,9 @@ struct FrameState<'a> {
 struct App {
   /// Local MEM1 snapshot, refreshed each frame from `dolphin`.
   mem: GameMemory,
+  /// Only used to find Dolphin processes; `reader` does the reading.
   dolphin: DolphinMemoryAccess,
+  reader: Option<LiveReader>,
   structs: GameStructs,
   detected_version: Option<GameVersion>,
   version_override: Option<GameVersion>,
@@ -158,6 +152,7 @@ impl App {
   fn new() -> Self {
     let mut mem = GameMemory::new();
     let mut dolphin = DolphinMemoryAccess::new();
+    let mut reader = None;
 
     let mut structs = GameStructs::new_empty();
     let (defs_loaded, status_text) = match load_defs(&mut structs, GameVersion::default()) {
@@ -185,10 +180,12 @@ impl App {
     let pids = dolphin.get_dolphin_pids();
     if pids.len() == 1 {
       let pid = pids[0].as_u32() as i32;
-      if dolphin.attach_to_process(pid) {
-        println!("Attached to Dolphin pid {pid}");
-      } else {
-        eprintln!("Failed to attach to Dolphin pid {pid}");
+      match LiveReader::attach(pid) {
+        Ok(r) => {
+          reader = Some(r);
+          println!("Attached to Dolphin pid {pid}");
+        }
+        Err(e) => eprintln!("Failed to attach to Dolphin pid {pid}: {e}"),
       }
     } else if pids.len() > 1 {
       println!("{} Dolphin processes found; not auto-attaching", pids.len());
@@ -205,6 +202,7 @@ impl App {
     Self {
       mem,
       dolphin,
+      reader,
       structs,
       detected_version: None,
       version_override: None,
@@ -243,10 +241,10 @@ impl App {
     }
     self.last_dolphin_poll = Instant::now();
 
-    if self.dolphin.get_attached_pid() > 0 {
-      if !self.dolphin.is_attached_process_alive() {
+    if let Some(pid) = self.reader.as_ref().map(LiveReader::pid) {
+      if !self.dolphin.is_process_alive(pid) {
         println!("Dolphin process exited; scanning for a new instance");
-        self.dolphin.detach_from_process();
+        self.reader = None;
         self
           .toasts
           .info("Dolphin disconnected; scanning for a new instance...");
@@ -262,12 +260,14 @@ impl App {
     self.dolphin_pids = self.dolphin.get_dolphin_pids();
     if self.dolphin_pids.len() == 1 {
       let pid = self.dolphin_pids[0].as_u32() as i32;
-      if self.dolphin.attach_to_process(pid) {
-        println!("Reattached to Dolphin pid {pid}");
-        self.toasts.info(format!("Reattached to Dolphin pid {pid}"));
-        self.awaiting_dolphin_reconnect = false;
-      } else {
-        eprintln!("Failed to reattach to Dolphin pid {pid}");
+      match LiveReader::attach(pid) {
+        Ok(r) => {
+          self.reader = Some(r);
+          println!("Reattached to Dolphin pid {pid}");
+          self.toasts.info(format!("Reattached to Dolphin pid {pid}"));
+          self.awaiting_dolphin_reconnect = false;
+        }
+        Err(e) => eprintln!("Failed to reattach to Dolphin pid {pid}: {e}"),
       }
     }
   }
@@ -288,6 +288,7 @@ impl App {
       window,
       mem,
       dolphin,
+      reader,
       structs,
       detected_version,
       version_override,
@@ -320,8 +321,10 @@ impl App {
     let mut script_windows: Vec<CustomInspectorWindow> = Vec::new();
 
     if *defs_loaded {
-      // Refresh the snapshot (no-op while detached).
-      mem.update_from_dolphin(dolphin);
+      // While detached the last snapshot (or loaded dump) stays.
+      if let Some(reader) = reader {
+        reader.take_latest(&mut mem.data);
+      }
     }
 
     let detected = GameVersion::detect(mem);
@@ -403,6 +406,7 @@ impl App {
     // `objects` is walked above and consumed (by `&`) by `world.update`
     let mut fs = FrameState {
       dolphin,
+      reader,
       mem,
       structs,
       version,
@@ -518,12 +522,21 @@ impl ApplicationHandler for App {
   }
 
   fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {
+    #[cfg(any(target_os = "linux", windows))]
+    if dolphin_capture::stop::requested() {
+      event_loop.exit();
+    }
     if let Some(window) = self.window.as_ref() {
       window.schedule_redraw(event_loop);
     }
   }
 
   fn exiting(&mut self, _event_loop: &ActiveEventLoop) {
+    // Leaving the watchpoints armed crashes Dolphin.
+    self.reader = None;
     self.save_ui_state();
+    // egui-winit's Wayland clipboard borrows the display, which `run_app` closes on return:
+    // dropping the window any later is a use-after-free.
+    self.window = None;
   }
 }
