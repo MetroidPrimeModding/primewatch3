@@ -79,7 +79,7 @@ folders next to it — they're loaded at startup.
 
 Start Dolphin, load Metroid Prime, and Prime Watch will attach on its own.
 
-## Version Historyj
+## Version History
 
 ### 1.7.0
 - Memory stream recording and playback
