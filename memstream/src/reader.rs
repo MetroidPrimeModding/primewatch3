@@ -50,6 +50,8 @@ pub struct Reader<R: Read + Seek> {
   /// (file offset, frame_count, first sequence index)
   chunks: Vec<(u64, u32, u64)>,
   total_frames: u64,
+  /// Where the next chunk will start, for a file opened while still being written.
+  scanned: u64,
   loaded: Option<Loaded>,
   cache: Vec<(usize, Vec<u8>)>,
   /// Frame index within the loaded chunk that `mem` currently holds.
@@ -69,7 +71,64 @@ fn u64_at(b: &[u8], i: usize) -> u64 {
 }
 
 impl<R: Read + Seek> Reader<R> {
-  pub fn open(mut r: R) -> io::Result<Self> {
+  pub fn open(r: R) -> io::Result<Self> {
+    let mut this = Self::open_header(r)?;
+    this.read_index()?;
+    Ok(this)
+  }
+
+  /// Opens a file that has no index yet because it is still being recorded (or its recorder
+  /// died). It holds the complete chunks found by the last [`Self::refresh`].
+  pub fn open_unfinished(r: R) -> io::Result<Self> {
+    let mut this = Self::open_header(r)?;
+    this.refresh()?;
+    Ok(this)
+  }
+
+  /// Picks up chunks written since the last call, and the index once the recording is finished.
+  /// Only for [`Self::open_unfinished`].
+  pub fn refresh(&mut self) -> io::Result<()> {
+    let len = self.r.seek(SeekFrom::End(0))?;
+    if len >= self.cfg.header_len() + TRAILER_LEN {
+      let mut magic = [0u8; 8];
+      self.r.seek(SeekFrom::End(-8))?;
+      self.r.read_exact(&mut magic)?;
+      if &magic == MAGIC {
+        return self.read_index();
+      }
+    }
+    let n_key = self.cfg.key_segments() as u64;
+    while self.scanned + CHUNK_HEADER_LEN as u64 <= len {
+      self.r.seek(SeekFrom::Start(self.scanned))?;
+      let mut h = [0u8; CHUNK_HEADER_LEN];
+      self.r.read_exact(&mut h)?;
+      let count = u32_at(&h, 0);
+      let n_groups = u32_at(&h, 16) as u64;
+      let table_len = n_groups * 8 + n_key * 4;
+      let mut size = CHUNK_HEADER_LEN as u64 + table_len;
+      if self.scanned + size > len {
+        break;
+      }
+      let mut groups = vec![0u8; n_groups as usize * 8];
+      self.r.read_exact(&mut groups)?;
+      size += u64::from(u32_at(&h, 8)) + u64::from(u32_at(&h, 12));
+      size += groups
+        .as_chunks::<8>()
+        .0
+        .iter()
+        .map(|g| u64::from(u32_at(g, 4)))
+        .sum::<u64>();
+      if self.scanned + size > len {
+        break;
+      }
+      self.chunks.push((self.scanned, count, self.total_frames));
+      self.total_frames += u64::from(count);
+      self.scanned += size;
+    }
+    Ok(())
+  }
+
+  fn open_header(mut r: R) -> io::Result<Self> {
     let mut head = [0u8; FIXED_HEADER_LEN + 4];
     r.read_exact(&mut head)?;
     if &head[..8] != MAGIC {
@@ -89,6 +148,24 @@ impl<R: Read + Seek> Reader<R> {
       .collect();
     cfg.validate()?;
 
+    Ok(Self {
+      mem: vec![0; cfg.mem_size],
+      r,
+      scanned: cfg.header_len(),
+      cfg,
+      chunks: Vec::new(),
+      total_frames: 0,
+      loaded: None,
+      cache: Vec::new(),
+      cur: 0,
+      stats: ReadStats::default(),
+      threads: default_threads(),
+      cache_groups: GROUP_CACHE,
+    })
+  }
+
+  fn read_index(&mut self) -> io::Result<()> {
+    let r = &mut self.r;
     r.seek(SeekFrom::End(-(TRAILER_LEN as i64)))?;
     let mut tr = [0u8; TRAILER_LEN as usize];
     r.read_exact(&mut tr)?;
@@ -103,27 +180,14 @@ impl<R: Read + Seek> Reader<R> {
     let n = u32::from_le_bytes(n) as usize;
     let mut raw = vec![0u8; n * 12];
     r.read_exact(&mut raw)?;
-    let mut chunks = Vec::with_capacity(n);
-    let mut first = 0u64;
+    self.chunks.clear();
+    self.total_frames = 0;
     for e in raw.chunks_exact(12) {
       let count = u32_at(e, 8);
-      chunks.push((u64_at(e, 0), count, first));
-      first += count as u64;
+      self.chunks.push((u64_at(e, 0), count, self.total_frames));
+      self.total_frames += u64::from(count);
     }
-
-    Ok(Self {
-      mem: vec![0; cfg.mem_size],
-      r,
-      cfg,
-      chunks,
-      total_frames: first,
-      loaded: None,
-      cache: Vec::new(),
-      cur: 0,
-      stats: ReadStats::default(),
-      threads: default_threads(),
-      cache_groups: GROUP_CACHE,
-    })
+    Ok(())
   }
 
   pub fn config(&self) -> &Config {

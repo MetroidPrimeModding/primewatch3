@@ -13,6 +13,7 @@ use winit::window::Window;
 use crate::ctx::Ctx;
 use crate::mem::game_version::GameVersion;
 use crate::mem::globals::{get_main, get_memory_card, get_state_manager, get_tweak_player};
+use crate::mem::live_reader::LiveReader;
 use crate::mem::resource_names::ResourceNameDisplay;
 use crate::ui_state;
 use crate::world::renderer::{TrailColorMode, VelocityDisplay};
@@ -22,6 +23,7 @@ use super::input::WorldViewInput;
 use super::menu_action::{MenuAction, apply_menu_action};
 use super::objects_window::render_objects_window;
 use super::patterned_window::render_patterned_window;
+use super::playback::live_bar;
 use super::raw_data_view::render_raw_data_view;
 use super::scripting::{AnchorAlign, CustomInspectorRow, WindowAnchor};
 use super::{DEFS_DIR, FrameState};
@@ -440,6 +442,7 @@ impl AppWindow {
               let attached = fs.reader.as_ref().map_or(-1, |r| r.pid());
 
               let source_title = match (fs.reader.as_ref(), fs.playback.as_ref()) {
+                (Some(_), Some(_)) => format!("Attached ({attached}, rewound)"),
                 (Some(r), _) if r.is_synced() => format!("Attached ({attached}, frame sync)"),
                 (Some(_), _) => format!("Attached ({attached}, polling)"),
                 (None, Some(p)) => format!("Recording ({})", p.name()),
@@ -457,12 +460,21 @@ impl AppWindow {
                     }
                   }
                 });
-                let (open, close) = match fs.playback {
-                  Some(_) => (true, "Close recording"),
-                  None => (attached > 0, "Detach"),
+                let (open, close) = match (fs.reader.as_ref(), fs.playback.as_ref()) {
+                  (None, Some(_)) => (true, "Close recording"),
+                  _ => (attached > 0, "Detach"),
                 };
                 if ui.add_enabled(open, egui::Button::new(close)).clicked() {
                   results.menu_actions.push(MenuAction::Detach);
+                }
+                let recording = fs.reader.as_ref().and_then(LiveReader::recording);
+                let (label, action) = match recording {
+                  Some(_) => ("⏹ Stop recording", MenuAction::StopRecording),
+                  None => ("⏺ Record…", MenuAction::StartRecording),
+                };
+                let record = ui.add_enabled(fs.reader.is_some(), egui::Button::new(label));
+                if record.clicked() {
+                  results.menu_actions.push(action);
                 }
                 if ui.button("Load from file…").clicked() {
                   results.menu_actions.push(MenuAction::LoadFromFile);
@@ -836,7 +848,13 @@ impl AppWindow {
     }
 
     if let Some(playback) = fs.playback.as_mut() {
-      playback.seek_bar(egui_ctx);
+      if playback.seek_bar(egui_ctx, fs.reader.is_some()) {
+        results.menu_actions.push(MenuAction::GoLive);
+      }
+    } else if let Some((_, recorded)) = fs.reader.as_ref().and_then(LiveReader::recording)
+      && let Some(frame) = live_bar(egui_ctx, recorded)
+    {
+      results.menu_actions.push(MenuAction::Rewind(frame));
     }
 
     // Ephemeral notifications, on top of everything else.

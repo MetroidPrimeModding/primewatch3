@@ -5,8 +5,9 @@
 
 use std::io;
 use std::ops::{Deref, DerefMut};
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 
 use crate::mem::dolphin_memory::DOLPHIN_MEMORY_SIZE;
 
@@ -17,6 +18,22 @@ const STARTING: u32 = 0;
 const READY: u32 = 1;
 const FAILED: u32 = 2;
 const ERROR_LEN: usize = 256;
+const PATH_LEN: usize = 2048;
+
+// `Record::state`. The app moves it to REQUESTED and STOPPING, the helper to everything else.
+const IDLE: u32 = 0;
+const REQUESTED: u32 = 1;
+const ACTIVE: u32 = 2;
+const STOPPING: u32 = 3;
+const RECORD_FAILED: u32 = 4;
+
+/// Where the helper is with a recording, as the app sees it.
+pub enum RecordState {
+  Idle,
+  /// From the request until the file is finished.
+  Busy,
+  Failed(String),
+}
 
 #[repr(C)]
 struct Header {
@@ -25,7 +42,21 @@ struct Header {
   status: AtomicU32,
   error_len: AtomicU32,
   error: [u8; ERROR_LEN],
+  record: Record,
 }
+
+#[repr(C)]
+struct Record {
+  frames: AtomicU64,
+  state: AtomicU32,
+  cuts: AtomicU32,
+  path_len: AtomicU32,
+  error_len: AtomicU32,
+  path: [u8; PATH_LEN],
+  error: [u8; ERROR_LEN],
+}
+
+const _: () = assert!(size_of::<Header>() <= HEADER_LEN);
 
 pub struct Mapping {
   base: *mut u8,
@@ -117,6 +148,104 @@ impl Mapping {
   }
 }
 
+/// Recording control. The app and the helper each call their own half.
+impl Mapping {
+  /// App side. Fails if a recording is in progress or the path can't be passed on.
+  pub fn request_record(&self, path: &Path) -> io::Result<()> {
+    let record = &self.header().record;
+    let path = path
+      .to_str()
+      .filter(|p| p.len() <= PATH_LEN)
+      .ok_or_else(|| io::Error::other("the path is too long or not valid UTF-8"))?;
+    if !matches!(record.state.load(Ordering::Acquire), IDLE | RECORD_FAILED) {
+      return Err(io::Error::other("already recording"));
+    }
+    // SAFETY: the helper only reads `path` once `state` says REQUESTED, set below.
+    unsafe {
+      let dst = &raw mut (*self.base.cast::<Header>()).record.path;
+      std::ptr::copy_nonoverlapping(path.as_ptr(), dst.cast(), path.len());
+    }
+    record.path_len.store(path.len() as u32, Ordering::Relaxed);
+    record.frames.store(0, Ordering::Relaxed);
+    record.state.store(REQUESTED, Ordering::Release);
+    Ok(())
+  }
+
+  /// App side.
+  pub fn request_stop(&self) {
+    let state = &self.header().record.state;
+    // A request the helper hasn't taken is simply withdrawn. STOPPING is only ever seen by a
+    // helper with a recorder to stop.
+    for (from, to) in [(REQUESTED, IDLE), (ACTIVE, STOPPING)] {
+      let _ = state.compare_exchange(from, to, Ordering::AcqRel, Ordering::Relaxed);
+    }
+  }
+
+  /// App side: asks for every frame recorded so far to be made readable.
+  pub fn request_cut(&self) {
+    self.header().record.cuts.fetch_add(1, Ordering::Relaxed);
+  }
+
+  pub fn record_state(&self) -> RecordState {
+    let record = &self.header().record;
+    match record.state.load(Ordering::Acquire) {
+      IDLE => RecordState::Idle,
+      RECORD_FAILED => {
+        let len = (record.error_len.load(Ordering::Relaxed) as usize).min(ERROR_LEN);
+        RecordState::Failed(String::from_utf8_lossy(&record.error[..len]).into_owned())
+      }
+      _ => RecordState::Busy,
+    }
+  }
+
+  pub fn recorded_frames(&self) -> u64 {
+    self.header().record.frames.load(Ordering::Acquire)
+  }
+
+  /// Helper side: the path of a newly requested recording.
+  pub fn take_record_request(&self) -> Option<PathBuf> {
+    let record = &self.header().record;
+    record
+      .state
+      .compare_exchange(REQUESTED, ACTIVE, Ordering::AcqRel, Ordering::Relaxed)
+      .ok()?;
+    let len = (record.path_len.load(Ordering::Relaxed) as usize).min(PATH_LEN);
+    Some(PathBuf::from(
+      String::from_utf8_lossy(&record.path[..len]).into_owned(),
+    ))
+  }
+
+  /// Helper side.
+  pub fn stop_requested(&self) -> bool {
+    self.header().record.state.load(Ordering::Acquire) == STOPPING
+  }
+
+  pub fn cut_requests(&self) -> u32 {
+    self.header().record.cuts.load(Ordering::Relaxed)
+  }
+
+  pub fn set_recorded_frames(&self, frames: u64) {
+    self.header().record.frames.store(frames, Ordering::Release);
+  }
+
+  pub fn finish_record(&self, result: Result<(), &io::Error>) {
+    let record = &self.header().record;
+    let Err(e) = result else {
+      record.state.store(IDLE, Ordering::Release);
+      return;
+    };
+    let text = e.to_string();
+    let len = text.len().min(ERROR_LEN);
+    // SAFETY: the app reads `error` only once `state` is published below.
+    unsafe {
+      let error = &raw mut (*self.base.cast::<Header>()).record.error;
+      std::ptr::copy_nonoverlapping(text.as_ptr(), error.cast(), len);
+    }
+    record.error_len.store(len as u32, Ordering::Relaxed);
+    record.state.store(RECORD_FAILED, Ordering::Release);
+  }
+}
+
 impl Drop for Mapping {
   fn drop(&mut self) {
     os::unmap(self.base, TOTAL_LEN);
@@ -145,6 +274,10 @@ impl Writer {
   }
 
   pub fn mapping(&self) -> &Mapping {
+    &self.map
+  }
+
+  pub fn shared(&self) -> &Arc<Mapping> {
     &self.map
   }
 }

@@ -331,6 +331,13 @@ impl<W: Write> Recorder<W> {
     Ok(())
   }
 
+  /// Ends the open chunk early and flushes, so that a [`crate::Reader::open_unfinished`] can
+  /// see every frame pushed so far. Costs an extra keyframe.
+  pub fn cut(&mut self) -> io::Result<()> {
+    self.flush_chunk()?;
+    self.w.flush()
+  }
+
   /// Flushes the open chunk and writes the footer. Without this the file is a valid
   /// prefix of chunks but has no index (not openable by [`crate::Reader`]).
   pub fn finish(mut self) -> io::Result<W> {

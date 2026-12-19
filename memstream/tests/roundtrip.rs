@@ -212,3 +212,54 @@ fn keyframe_encoding_is_thread_count_independent() {
     }
   }
 }
+
+#[test]
+fn an_unfinished_file_can_be_followed() {
+  let path = std::env::temp_dir().join(format!("memstream-follow-{}", std::process::id()));
+  let src = frames(30);
+  let mut cfg = Config::new(MEM);
+  cfg.chunk_frames = 12;
+  cfg.group_frames = 4;
+  let mut rec = Recorder::new(std::fs::File::create(&path).unwrap(), cfg).unwrap();
+  rec.cut().unwrap();
+  let mut r = Reader::open_unfinished(std::fs::File::open(&path).unwrap()).unwrap();
+  assert_eq!(r.frame_count(), 0);
+
+  for (i, f) in src.iter().enumerate() {
+    rec.push_frame(i as u64, 0, f).unwrap();
+    // Chunks fill by themselves at 12 and 24; the cut at 17 ends one early.
+    if i == 16 {
+      rec.cut().unwrap();
+    }
+    r.refresh().unwrap();
+    let want = match i + 1 {
+      0..12 => 0,
+      12..17 => 12,
+      17..29 => 17,
+      _ => 29,
+    };
+    assert_eq!(r.frame_count(), want, "after {i}");
+    if want > 0 {
+      let last = want as usize - 1;
+      assert!(r.seek(last as u64).unwrap() == &src[last][..]);
+    }
+  }
+  // A partly written chunk at the end is ignored.
+  rec.cut().unwrap();
+  let len = std::fs::metadata(&path).unwrap().len();
+  let file = std::fs::OpenOptions::new().write(true).open(&path).unwrap();
+  file.set_len(len - 1).unwrap();
+  let r = Reader::open_unfinished(std::fs::File::open(&path).unwrap()).unwrap();
+  assert_eq!(r.frame_count(), 29);
+
+  // Finishing swaps the scan for the index.
+  let mut r = Reader::open_unfinished(std::fs::File::open(&path).unwrap()).unwrap();
+  let mut rec = Recorder::new(std::fs::File::create(&path).unwrap(), Config::new(MEM)).unwrap();
+  rec.push_frame(0, 0, &src[0]).unwrap();
+  rec.finish().unwrap();
+  r.refresh().unwrap();
+  r.refresh().unwrap();
+  assert_eq!(r.frame_count(), 1);
+  assert!(r.seek(0).unwrap() == &src[0][..]);
+  std::fs::remove_file(path).unwrap();
+}

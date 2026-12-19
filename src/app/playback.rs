@@ -1,4 +1,5 @@
-//! Seeking through a memstream recording, and the seek bar that drives it.
+//! Seeking through a memstream recording, finished or still being written, and the seek bar
+//! that drives it.
 
 use std::fs::File;
 use std::io::{self, Read};
@@ -12,6 +13,7 @@ use crate::mem::dolphin_memory::DOLPHIN_MEMORY_SIZE;
 const RECORDED_FPS: f64 = 60.0;
 /// A forward move longer than this (or any backward one) breaks continuity with what was shown.
 const JUMP_FRAMES: u64 = 60;
+const REC_COLOR: egui::Color32 = egui::Color32::from_rgb(0xE0, 0x40, 0x40);
 const SPEEDS: [f32; 5] = [0.25, 0.5, 1.0, 2.0, 4.0];
 
 #[derive(Debug, PartialEq, Eq)]
@@ -33,6 +35,15 @@ pub(super) struct Playback {
   speed: f32,
   /// Fraction of a frame of playing time not yet applied.
   owed: f64,
+  growing: Option<Growing>,
+}
+
+/// State of a recording that is still being written.
+struct Growing {
+  /// Frames recorded, of which the reader may not see the newest yet.
+  recorded: u64,
+  /// Frames that will be readable once the last requested cut lands.
+  cut_covers: u64,
 }
 
 /// Whether `path` holds a memstream of any version, as opposed to a raw dump.
@@ -44,14 +55,30 @@ pub(super) fn is_recording(path: &Path) -> bool {
 impl Playback {
   pub(super) fn open(path: &Path) -> io::Result<Self> {
     let reader = Reader::open(File::open(path)?)?;
+    if reader.frame_count() == 0 {
+      return Err(io::Error::other("recording has no frames"));
+    }
+    Self::new(path, reader)
+  }
+
+  /// Opens a recording in progress of `recorded` frames, positioned on the newest.
+  pub(super) fn follow(path: &Path, recorded: u64) -> io::Result<Self> {
+    let reader = Reader::open_unfinished(File::open(path)?)?;
+    let mut this = Self::new(path, reader)?;
+    this.growing = Some(Growing {
+      recorded,
+      cut_covers: 0,
+    });
+    this.position = this.last();
+    Ok(this)
+  }
+
+  fn new(path: &Path, reader: Reader<File>) -> io::Result<Self> {
     let size = reader.config().mem_size;
     if size != DOLPHIN_MEMORY_SIZE {
       return Err(io::Error::other(format!(
         "recording holds {size:#x} bytes of memory, expected {DOLPHIN_MEMORY_SIZE:#x}"
       )));
-    }
-    if reader.frame_count() == 0 {
-      return Err(io::Error::other("recording has no frames"));
     }
     let name = path.file_name().unwrap_or(path.as_os_str());
     Ok(Self {
@@ -62,6 +89,7 @@ impl Playback {
       playing: false,
       speed: 1.0,
       owed: 0.0,
+      growing: None,
     })
   }
 
@@ -69,11 +97,45 @@ impl Playback {
     &self.name
   }
 
-  fn last(&self) -> u64 {
-    self.reader.frame_count() - 1
+  fn is_growing(&self) -> bool {
+    self.growing.is_some()
   }
 
-  fn seek_to(&mut self, frame: u64) {
+  /// Takes in the progress of a recording being followed. True if the caller should cut the
+  /// recording to make the requested frame readable.
+  pub(super) fn follow_to(&mut self, recorded: u64) -> io::Result<bool> {
+    let Some(growing) = &mut self.growing else {
+      return Ok(false);
+    };
+    growing.recorded = recorded;
+    self.reader.refresh()?;
+    let cut = self.position >= self.reader.frame_count() && self.position >= growing.cut_covers;
+    if cut {
+      growing.cut_covers = recorded;
+    }
+    Ok(cut)
+  }
+
+  /// The recording being followed has ended.
+  pub(super) fn finish_following(&mut self) -> io::Result<()> {
+    if self.growing.take().is_some() {
+      self.reader.refresh()?;
+      self.position = self.position.min(self.last());
+    }
+    Ok(())
+  }
+
+  /// Whether playing has run into the newest frame of a recording in progress.
+  pub(super) fn caught_up(&self) -> bool {
+    self.playing && self.is_growing() && self.position == self.last()
+  }
+
+  fn last(&self) -> u64 {
+    let recorded = self.growing.as_ref().map_or(0, |g| g.recorded);
+    self.reader.frame_count().max(recorded).saturating_sub(1)
+  }
+
+  pub(super) fn seek_to(&mut self, frame: u64) {
     self.position = frame.min(self.last());
   }
 
@@ -99,13 +161,14 @@ impl Playback {
     let frames = self.owed.floor();
     self.owed -= frames;
     self.seek_to(self.position + frames as u64);
-    self.playing = self.position < self.last();
+    // A growing recording stays playing at its end, for `caught_up`.
+    self.playing = self.is_growing() || self.position < self.last();
   }
 
   /// Copies the requested frame into `mem` if it isn't there already. A frame that fails to
   /// decode pauses playback and isn't retried until another is asked for.
   pub(super) fn load(&mut self, mem: &mut [u8]) -> io::Result<Update> {
-    if self.shown == Some(self.position) {
+    if self.shown == Some(self.position) || self.position >= self.reader.frame_count() {
       return Ok(Update::Unchanged);
     }
     let previous = self.shown.replace(self.position);
@@ -124,13 +187,13 @@ impl Playback {
   }
 
   /// The bar along the bottom of the screen, plus its keys: space plays or pauses, comma and
-  /// period step a frame.
-  pub(super) fn seek_bar(&mut self, egui_ctx: &egui::Context) {
+  /// period step a frame. With `attached` there is a live view to return to; true means do so.
+  pub(super) fn seek_bar(&mut self, egui_ctx: &egui::Context, attached: bool) -> bool {
+    let mut play = false;
+    let mut live = false;
     if !egui_ctx.egui_wants_keyboard_input() {
       let pressed = |key| egui_ctx.input(|i| i.key_pressed(key));
-      if pressed(egui::Key::Space) {
-        self.toggle_play();
-      }
+      play = pressed(egui::Key::Space);
       if pressed(egui::Key::Comma) {
         self.step(-1);
       }
@@ -139,25 +202,25 @@ impl Playback {
       }
     }
 
-    let screen_width = egui_ctx.content_rect().width();
-    egui::Area::new(egui::Id::unique("seek-bar"))
-      .order(egui::Order::Foreground)
-      .anchor(egui::Align2::LEFT_BOTTOM, egui::Vec2::ZERO)
-      .show(egui_ctx, |ui| {
-        let frame = egui::Frame::menu(ui.style());
-        let margin = frame.total_margin().sum().x;
-        frame.show(ui, |ui| {
-          ui.set_width(screen_width - margin);
-          ui.horizontal(|ui| self.controls(ui));
-        });
-      });
+    bottom_bar(egui_ctx, |ui| {
+      self.controls(ui, attached, &mut play, &mut live)
+    });
+    if play {
+      // Playing on from the newest frame is the live view.
+      if attached && !self.playing && self.position == self.last() {
+        live = true;
+      } else {
+        self.toggle_play();
+      }
+    }
+    live
   }
 
-  fn controls(&mut self, ui: &mut egui::Ui) {
-    let play = egui::Button::new(if self.playing { "Pause" } else { "Play" })
+  fn controls(&mut self, ui: &mut egui::Ui, attached: bool, play: &mut bool, live: &mut bool) {
+    let button = egui::Button::new(if self.playing { "Pause" } else { "Play" })
       .min_size(egui::vec2(48.0, 0.0));
-    if ui.add(play).on_hover_text("Space").clicked() {
-      self.toggle_play();
+    if ui.add(button).on_hover_text("Space").clicked() {
+      *play = true;
     }
     if ui.button("-1").on_hover_text("Comma").clicked() {
       self.step(-1);
@@ -173,6 +236,12 @@ impl Playback {
           ui.selectable_value(&mut self.speed, speed, format!("{speed}x"));
         }
       });
+    if attached {
+      *live |= ui.button("Live").clicked();
+    }
+    if self.is_growing() {
+      ui.colored_label(REC_COLOR, "⏺ REC");
+    }
 
     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
       let last = self.last();
@@ -194,6 +263,64 @@ impl Playback {
       }
     });
   }
+}
+
+fn bottom_bar(egui_ctx: &egui::Context, contents: impl FnOnce(&mut egui::Ui)) {
+  let screen_width = egui_ctx.content_rect().width();
+  egui::Area::new(egui::Id::unique("seek-bar"))
+    .order(egui::Order::Foreground)
+    .anchor(egui::Align2::LEFT_BOTTOM, egui::Vec2::ZERO)
+    .show(egui_ctx, |ui| {
+      let frame = egui::Frame::menu(ui.style());
+      let margin = frame.total_margin().sum().x;
+      frame.show(ui, |ui| {
+        ui.set_width(screen_width - margin);
+        ui.horizontal(contents);
+      });
+    });
+}
+
+/// The bar while recording the live view. Returns the frame to rewind to, if the user asked to
+/// leave the live view; space pauses on the newest frame and comma steps back from it.
+pub(super) fn live_bar(egui_ctx: &egui::Context, recorded: u64) -> Option<u64> {
+  let newest = recorded.checked_sub(1);
+  let mut rewind = None;
+  if let Some(newest) = newest
+    && !egui_ctx.egui_wants_keyboard_input()
+  {
+    let pressed = |key| egui_ctx.input(|i| i.key_pressed(key));
+    if pressed(egui::Key::Space) {
+      rewind = Some(newest);
+    }
+    if pressed(egui::Key::Comma) {
+      rewind = Some(newest.saturating_sub(1));
+    }
+  }
+
+  bottom_bar(egui_ctx, |ui| {
+    ui.colored_label(REC_COLOR, "⏺ REC");
+    let Some(newest) = newest else {
+      ui.label("waiting for a frame…");
+      return;
+    };
+    if ui.button("Pause").on_hover_text("Space").clicked() {
+      rewind = Some(newest);
+    }
+    if ui.button("-1").on_hover_text("Comma").clicked() {
+      rewind = Some(newest.saturating_sub(1));
+    }
+    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+      ui.monospace(format!("{recorded:>7} frames"));
+      ui.label("Live");
+      let mut frame = newest;
+      ui.spacing_mut().slider_width = ui.available_width();
+      let slider = egui::Slider::new(&mut frame, 0..=newest).show_value(false);
+      if ui.add(slider).changed() {
+        rewind = Some(frame);
+      }
+    });
+  });
+  rewind
 }
 
 #[cfg(test)]
@@ -268,6 +395,56 @@ mod tests {
   }
 
   #[test]
+  fn follows_a_recording_in_progress() {
+    let path = std::env::temp_dir().join(format!("pw-playback-follow-{}", std::process::id()));
+    let cfg = Config::new(DOLPHIN_MEMORY_SIZE);
+    let mut rec = Recorder::new(File::create(&path).unwrap(), cfg).unwrap();
+    let mut frame = vec![0u8; DOLPHIN_MEMORY_SIZE];
+    let mut push = |rec: &mut Recorder<File>, range: std::ops::Range<u64>| {
+      for i in range {
+        frame[..8].copy_from_slice(&i.to_le_bytes());
+        rec.push_frame(i, 0, &frame).unwrap();
+      }
+    };
+    push(&mut rec, 0..10);
+
+    let mut pb = Playback::follow(&path, 10).unwrap();
+    let mut mem = vec![0u8; DOLPHIN_MEMORY_SIZE];
+    assert_eq!(pb.position, 9);
+    // Nothing is readable until the recorder cuts, which is asked for once.
+    assert!(pb.follow_to(10).unwrap());
+    assert!(!pb.follow_to(11).unwrap());
+    assert_eq!(pb.load(&mut mem).unwrap(), Update::Unchanged);
+    rec.cut().unwrap();
+    assert!(!pb.follow_to(11).unwrap());
+    assert_eq!(pb.load(&mut mem).unwrap(), Update::Opened);
+    assert_eq!(stamp(&mem), 9);
+
+    // Playing runs on into newer frames, asking for them, until it reaches the newest.
+    push(&mut rec, 10..100);
+    assert!(!pb.follow_to(100).unwrap());
+    pb.toggle_play();
+    pb.tick(0.5);
+    assert_eq!((pb.position, pb.caught_up()), (39, false));
+    assert!(pb.follow_to(100).unwrap());
+    rec.cut().unwrap();
+    pb.follow_to(100).unwrap();
+    pb.load(&mut mem).unwrap();
+    assert_eq!(stamp(&mem), 39);
+    pb.tick(2.0);
+    assert!(pb.caught_up());
+
+    push(&mut rec, 100..120);
+    rec.finish().unwrap();
+    pb.finish_following().unwrap();
+    assert!(!pb.is_growing());
+    pb.seek_to(u64::MAX);
+    pb.load(&mut mem).unwrap();
+    assert_eq!(stamp(&mem), 119);
+    std::fs::remove_file(path).unwrap();
+  }
+
+  #[test]
   fn the_seek_bar_spans_the_bottom_of_the_screen() {
     let path = recording("bar");
     let mut pb = Playback::open(&path).unwrap();
@@ -279,7 +456,9 @@ mod tests {
         events,
         ..Default::default()
       };
-      let mut output = ctx.run_ui(input, |ui| pb.seek_bar(ui.ctx()));
+      let mut output = ctx.run_ui(input, |ui| {
+        pb.seek_bar(ui.ctx(), false);
+      });
       output.textures_delta.clear();
     };
     for _ in 0..3 {

@@ -54,9 +54,10 @@ Trailer := index_offset u64, MAGIC        (16 bytes)
 `chunk_frames` (the keyframe interval) and the zstd level are writer settings and are not
 stored. A reader gets each chunk's frame count from its header and the index.
 
-A file is only openable once the trailer exists. A recording cut off mid-write is a valid
-sequence of chunks without an index or trailer; the reader refuses it ("unfinished
-recording").
+A recording in progress, or cut off mid-write, is a valid sequence of chunks without an index
+or trailer. `Reader::open` refuses it ("unfinished recording"); `Reader::open_unfinished`
+finds the complete chunks by walking their headers. Prime Watch follows its own recordings this
+way, ending a chunk early (`Recorder::cut`) when it needs the newest frames.
 
 ## Pages
 

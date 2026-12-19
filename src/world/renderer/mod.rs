@@ -455,12 +455,14 @@ impl WorldRenderer {
   }
 
   /// Whether memory comes from a recording being scrubbed, which changes how the position trail
-  /// treats time going backwards. Changing it clears the trail.
-  pub fn set_scrubbing(&mut self, scrubbing: bool) {
-    if self.scrubbing != scrubbing {
+  /// treats time going backwards. Changing it clears the trail and returns true.
+  pub fn set_scrubbing(&mut self, scrubbing: bool) -> bool {
+    let changed = self.scrubbing != scrubbing;
+    if changed {
       self.scrubbing = scrubbing;
       self.position_trail.clear();
     }
+    changed
   }
 
   pub fn clear_position_trail(&mut self) {

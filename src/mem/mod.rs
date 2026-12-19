@@ -7,6 +7,7 @@ pub mod game_version;
 pub mod globals;
 pub mod live_reader;
 pub mod math_utils;
+mod recorder_thread;
 pub mod resource_names;
 pub mod shared_frames;
 pub mod symbols;

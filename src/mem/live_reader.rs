@@ -7,15 +7,20 @@
 //! A Dolphin left with watchpoints armed crashes on its next frame, so the reading is done by a
 //! helper process (this executable again). If the app crashes or is killed, the helper's stdin
 //! closes and it detaches cleanly. macOS has no watchpoints and uses a thread instead.
+//!
+//! Recordings are written by the helper too, as it sees every frame. On Linux and Windows that
+//! means frames copied at a frame boundary only; macOS records what it polls, marked torn.
 
 use std::io;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread;
 use std::time::Duration;
 
 use crate::mem::dolphin_memory::{DOLPHIN_MEMORY_SIZE, DolphinMemoryAccess};
-use crate::mem::shared_frames::{Image, Mapping, Reader, Writer};
+use crate::mem::recorder_thread::RecorderThread;
+use crate::mem::shared_frames::{Image, Mapping, Reader, RecordState, Writer};
 
 #[cfg(any(target_os = "linux", windows))]
 const HELPER_FLAG: &str = "--dolphin-reader";
@@ -25,6 +30,14 @@ pub struct LiveReader {
   pid: i32,
   frames: Reader,
   worker: worker::Worker,
+  /// Set from [`Self::start_recording`] until [`Self::poll_recording`] reports the outcome.
+  record_path: Option<PathBuf>,
+}
+
+pub struct Saved {
+  pub path: PathBuf,
+  /// Zero if no frame arrived, in which case no file was written.
+  pub frames: u64,
 }
 
 impl LiveReader {
@@ -47,6 +60,7 @@ impl LiveReader {
       pid,
       frames: Reader::new(map),
       worker,
+      record_path: None,
     })
   }
 
@@ -62,6 +76,67 @@ impl LiveReader {
   /// Points `image` at the newest frame, if there is one it hasn't seen.
   pub fn take_latest(&mut self, image: &mut Image) {
     self.frames.take(image);
+  }
+
+  /// Records every frame to `path` until [`Self::stop_recording`] or [`Self::close`].
+  pub fn start_recording(&mut self, path: PathBuf) -> io::Result<()> {
+    self.frames.mapping().request_record(&path)?;
+    self.record_path = Some(path);
+    Ok(())
+  }
+
+  pub fn stop_recording(&self) {
+    self.frames.mapping().request_stop();
+  }
+
+  /// The file being recorded and how many frames it has.
+  pub fn recording(&self) -> Option<(&Path, u64)> {
+    let path = self.record_path.as_deref()?;
+    Some((path, self.frames.mapping().recorded_frames()))
+  }
+
+  /// Asks for every frame recorded so far to be made readable from the file.
+  pub fn cut_recording(&self) {
+    self.frames.mapping().request_cut();
+  }
+
+  /// Returns a result once, when the recording has ended.
+  pub fn poll_recording(&mut self) -> Option<io::Result<Saved>> {
+    self.record_path.as_ref()?;
+    let map = self.frames.mapping();
+    let result = match map.record_state() {
+      RecordState::Busy => return None,
+      RecordState::Idle => Ok(()),
+      RecordState::Failed(e) => Err(io::Error::other(e)),
+    };
+    let frames = map.recorded_frames();
+    let path = self.record_path.take()?;
+    Some(result.map(|()| Saved { path, frames }))
+  }
+
+  /// Detaches, finishing any recording first.
+  pub fn close(self) -> Option<io::Result<Saved>> {
+    let Self {
+      frames,
+      worker,
+      record_path,
+      ..
+    } = self;
+    let path = record_path?;
+    frames.mapping().request_stop();
+    // Waits for the helper to exit.
+    drop(worker);
+    let map = frames.mapping();
+    Some(match map.record_state() {
+      RecordState::Idle => Ok(Saved {
+        path,
+        frames: map.recorded_frames(),
+      }),
+      RecordState::Busy => Err(io::Error::other(
+        "the reader helper did not finish the file",
+      )),
+      RecordState::Failed(e) => Err(io::Error::other(e)),
+    })
   }
 
   /// Whether images are currently being copied at frame boundaries.
@@ -229,10 +304,40 @@ mod worker {
 
 const PAUSED_REFRESH: Duration = Duration::from_millis(16);
 
+/// Applies what the app has asked of the recording since the last call.
+fn control_recording(
+  map: &Arc<Mapping>,
+  recorder: &mut Option<RecorderThread>,
+  cuts_seen: &mut u32,
+) {
+  if let Some(path) = map.take_record_request() {
+    *recorder = Some(RecorderThread::start(path, map.clone()));
+  }
+  // The thread reports back once the file is finished.
+  if map.stop_requested()
+    && let Some(r) = recorder
+  {
+    r.stop();
+  }
+  let cuts = map.cut_requests();
+  if cuts != std::mem::replace(cuts_seen, cuts)
+    && let Some(r) = recorder
+  {
+    r.cut();
+  }
+}
+
 #[cfg(not(any(target_os = "linux", windows)))]
 fn run(_pid: i32, mut memory: DolphinMemoryAccess, frames: &mut Writer, quit: &AtomicBool) {
+  let (mut recorder, mut cuts_seen) = (None::<RecorderThread>, 0);
+  let mut frame_no = 0;
   while !quit.load(Ordering::Relaxed) {
+    control_recording(frames.shared(), &mut recorder, &mut cuts_seen);
     if memory.dolphin_memcpy(frames.back(), 0, DOLPHIN_MEMORY_SIZE) {
+      if let Some(r) = &recorder {
+        r.push(frames.back(), frame_no, memstream::FLAG_TORN);
+        frame_no += 1;
+      }
       frames.publish();
     }
     thread::sleep(PAUSED_REFRESH);
@@ -272,10 +377,16 @@ fn run(pid: i32, mut memory: DolphinMemoryAccess, frames: &mut Writer, quit: &At
   let mut last_attempt: Option<Instant> = None;
   let mut last_error = String::new();
 
+  let (mut recorder, mut cuts_seen) = (None::<RecorderThread>, 0);
+
   while !quit.load(Ordering::Relaxed) && !stop::requested() {
+    control_recording(frames.shared(), &mut recorder, &mut cuts_seen);
     if let Some(s) = sync.as_mut() {
       match s.driver.poll_frame(frames.back(), PAUSED_REFRESH) {
-        Ok(Poll::Frame(_)) => {
+        Ok(Poll::Frame(info)) => {
+          if let Some(r) = &recorder {
+            r.push(frames.back(), info.frame_no, info.flags);
+          }
           s.last_hit = Instant::now();
           s.counter_at_hit = counter(frames.back(), s.version);
           frames.mapping().set_synced(true);
@@ -344,4 +455,7 @@ fn run(pid: i32, mut memory: DolphinMemoryAccess, frames: &mut Writer, quit: &At
     thread::sleep(PAUSED_REFRESH);
   }
   frames.mapping().set_synced(false);
+  // Clear the watchpoints before spending time on the end of the file.
+  drop(sync);
+  drop(recorder);
 }

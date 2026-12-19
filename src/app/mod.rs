@@ -36,7 +36,7 @@ use crate::mem::dolphin_memory::DolphinMemoryAccess;
 use crate::mem::game_memory::GameMemory;
 use crate::mem::game_object_utils::{TUniqueID, get_all_objects};
 use crate::mem::game_version::GameVersion;
-use crate::mem::live_reader::LiveReader;
+use crate::mem::live_reader::{LiveReader, Saved};
 use crate::object_filter::ObjectFilter;
 use crate::structs::prime_structs::{GameInstance, GameStructs};
 use crate::toast::Toasts;
@@ -65,7 +65,7 @@ pub fn run() -> Result<(), Box<dyn Error>> {
 struct FrameState<'a> {
   dolphin: &'a mut DolphinMemoryAccess,
   reader: &'a mut Option<LiveReader>,
-  /// Never `Some` at the same time as `reader`.
+  /// With a `reader` too, the view is rewound from live into its recording.
   playback: &'a mut Option<Playback>,
   mem: &'a mut GameMemory,
   structs: &'a mut GameStructs,
@@ -96,6 +96,35 @@ struct FrameState<'a> {
   /// Windows built by the frame's script run (in [`App::redraw`]); drawn by
   /// `AppWindow::render` with the normal inspector.
   script_windows: &'a [CustomInspectorWindow],
+}
+
+fn report_recording(result: std::io::Result<Saved>, toasts: &mut Toasts) {
+  match result {
+    Ok(Saved { frames: 0, .. }) => toasts.info("Recording stopped before any frame arrived"),
+    Ok(Saved { path, frames }) => {
+      println!("Recorded {frames} frames to {}", path.display());
+      toasts.info(format!("Recorded {frames} frames to {}", path.display()));
+    }
+    Err(e) => {
+      eprintln!("Recording failed: {e}");
+      toasts.error(format!("Recording failed: {e}"));
+    }
+  }
+}
+
+/// Detaches, reporting on any recording this cuts off.
+fn close_reader(reader: &mut Option<LiveReader>, toasts: &mut Toasts) {
+  if let Some(result) = reader.take().and_then(LiveReader::close) {
+    report_recording(result, toasts);
+  }
+}
+
+/// Stops following a recording that has ended, keeping the view where it was.
+fn finish_following(playback: &mut Option<Playback>, toasts: &mut Toasts) {
+  if let Some(Err(e)) = playback.as_mut().map(Playback::finish_following) {
+    toasts.error(format!("Failed to read recording: {e}"));
+    *playback = None;
+  }
 }
 
 struct App {
@@ -250,7 +279,8 @@ impl App {
     if let Some(reader) = self.reader.as_mut() {
       if !self.dolphin.is_process_alive(reader.pid()) || !reader.is_running() {
         println!("Lost Dolphin; scanning for a new instance");
-        self.reader = None;
+        close_reader(&mut self.reader, &mut self.toasts);
+        finish_following(&mut self.playback, &mut self.toasts);
         self
           .toasts
           .info("Dolphin disconnected; scanning for a new instance...");
@@ -327,15 +357,40 @@ impl App {
     // Populated by the per-frame script run below; borrowed by `FrameState`.
     let mut script_windows: Vec<CustomInspectorWindow> = Vec::new();
 
-    if *defs_loaded {
-      // While detached the last snapshot (or loaded dump) stays.
-      if let Some(reader) = reader {
-        reader.take_latest(&mut mem.data);
+    if let Some(result) = reader.as_mut().and_then(LiveReader::poll_recording) {
+      report_recording(result, toasts);
+      finish_following(playback, toasts);
+    }
+    if let (Some(pb), Some(reader)) = (playback.as_mut(), reader.as_ref())
+      && let Some((_, recorded)) = reader.recording()
+    {
+      match pb.follow_to(recorded) {
+        Ok(true) => reader.cut_recording(),
+        Ok(false) => {}
+        Err(e) => {
+          toasts.error(format!("Failed to read recording: {e}"));
+          *playback = None;
+        }
       }
     }
-    window.world.set_scrubbing(playback.is_some());
+    if let Some(pb) = playback.as_mut() {
+      pb.tick(dt);
+      if pb.caught_up() {
+        *playback = None;
+      }
+    }
+
+    // While rewound or detached the last image shown stays.
+    if *defs_loaded
+      && playback.is_none()
+      && let Some(reader) = reader
+    {
+      reader.take_latest(&mut mem.data);
+    }
+    if window.world.set_scrubbing(playback.is_some()) {
+      patterned_window::clear_history(&window.egui_ctx);
+    }
     if let Some(playback) = playback {
-      playback.tick(dt);
       match playback.load(&mut mem.data[..]) {
         Ok(update @ (Update::Opened | Update::Jumped)) => {
           // The trail otherwise sorts itself out by in-game time.
@@ -557,7 +612,7 @@ impl ApplicationHandler for App {
 
   fn exiting(&mut self, _event_loop: &ActiveEventLoop) {
     // Leaving the watchpoints armed crashes Dolphin.
-    self.reader = None;
+    close_reader(&mut self.reader, &mut self.toasts);
     self.save_ui_state();
     // egui-winit's Wayland clipboard borrows the display, which `run_app` closes on return:
     // dropping the window any later is a use-after-free.
