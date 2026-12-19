@@ -20,6 +20,10 @@ pub const TRAIL_SECONDS: f64 = 30.0;
 /// stays well under this.
 const TELEPORT_SPEED: f32 = 200.0;
 
+/// While scrubbing, how far (in-game seconds) past either end of the trail a sample can be and
+/// still extend it.
+const SCRUB_REACH: f64 = 1.0;
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct Sample {
   igt: f64,
@@ -94,6 +98,32 @@ impl PositionTrail {
       .is_some_and(|s| igt - s.igt > TRAIL_SECONDS)
     {
       self.samples.pop_front();
+    }
+  }
+
+  /// [`Self::record`] for a recording being scrubbed, where going back in time keeps the samples
+  /// ahead. Only a time beyond [`SCRUB_REACH`] of the trail starts it over.
+  pub fn record_scrubbing(&mut self, igt: f64, pos: Vec3, state: MovementState) {
+    let out_of_reach =
+      |first: &Sample, last: &Sample| igt < first.igt - SCRUB_REACH || igt > last.igt + SCRUB_REACH;
+    if let (Some(first), Some(last)) = (self.samples.front(), self.samples.back())
+      && out_of_reach(first, last)
+    {
+      self.samples.clear();
+    }
+    let Err(at) = self.samples.binary_search_by(|s| s.igt.total_cmp(&igt)) else {
+      return;
+    };
+    self.samples.insert(at, Sample { igt, pos, state });
+    while let (Some(first), Some(last)) = (self.samples.front(), self.samples.back())
+      && last.igt - first.igt > TRAIL_SECONDS
+    {
+      // Age out the end away from the current time.
+      if at == 0 {
+        self.samples.pop_back();
+      } else {
+        self.samples.pop_front();
+      }
     }
   }
 
@@ -192,6 +222,49 @@ mod tests {
         MovementState::OnGround,
       );
     }
+  }
+
+  fn scrub(trail: &mut PositionTrail, times: impl IntoIterator<Item = u32>) {
+    for t in times {
+      let pos = Vec3::new(t as f32, 0.0, 0.0);
+      trail.record_scrubbing(f64::from(t) / 10.0, pos, MovementState::OnGround);
+    }
+  }
+
+  fn times(trail: &PositionTrail) -> Vec<u32> {
+    trail.samples.iter().map(|s| s.pos.x as u32).collect()
+  }
+
+  #[test]
+  fn scrubbing_back_keeps_the_samples_ahead() {
+    let mut trail = PositionTrail::default();
+    scrub(&mut trail, [100, 102, 104, 106]);
+    scrub(&mut trail, [102, 100]);
+    assert_eq!(times(&trail), [100, 102, 104, 106]);
+    // Replaying fills in what was skipped over.
+    scrub(&mut trail, [101, 102, 103]);
+    assert_eq!(times(&trail), [100, 101, 102, 103, 104, 106]);
+  }
+
+  #[test]
+  fn scrubbing_past_either_end_slides_the_window() {
+    let mut trail = PositionTrail::default();
+    scrub(&mut trail, (1000..=1300).step_by(5));
+    scrub(&mut trail, [1305]);
+    assert_eq!(times(&trail).first(), Some(&1005));
+    scrub(&mut trail, [995]);
+    assert_eq!(times(&trail).first(), Some(&995));
+    assert_eq!(times(&trail).last(), Some(&1295));
+  }
+
+  #[test]
+  fn scrubbing_out_of_reach_starts_over() {
+    let mut trail = PositionTrail::default();
+    scrub(&mut trail, [500, 505]);
+    scrub(&mut trail, [600]);
+    assert_eq!(times(&trail), [600]);
+    scrub(&mut trail, [200]);
+    assert_eq!(times(&trail), [200]);
   }
 
   fn color_of(segs: &[(Vec3, Vec3, [f32; 4])], x: f32) -> [f32; 4] {

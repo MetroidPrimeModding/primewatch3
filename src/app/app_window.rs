@@ -13,6 +13,7 @@ use winit::window::Window;
 use crate::ctx::Ctx;
 use crate::mem::game_version::GameVersion;
 use crate::mem::globals::{get_main, get_memory_card, get_state_manager, get_tweak_player};
+use crate::mem::live_reader::LiveReader;
 use crate::mem::resource_names::ResourceNameDisplay;
 use crate::ui_state;
 use crate::world::renderer::{TrailColorMode, VelocityDisplay};
@@ -22,6 +23,7 @@ use super::input::WorldViewInput;
 use super::menu_action::{MenuAction, apply_menu_action};
 use super::objects_window::render_objects_window;
 use super::patterned_window::render_patterned_window;
+use super::playback::live_bar;
 use super::raw_data_view::render_raw_data_view;
 use super::scripting::{AnchorAlign, CustomInspectorRow, WindowAnchor};
 use super::{DEFS_DIR, FrameState};
@@ -437,12 +439,14 @@ impl AppWindow {
         .show(egui_ctx, |ui| {
           egui::Frame::menu(ui.style()).show(ui, |ui| {
             egui::MenuBar::new().ui(ui, |ui| {
-              let attached = fs.dolphin.get_attached_pid();
+              let attached = fs.reader.as_ref().map_or(-1, |r| r.pid());
 
-              let source_title = if attached > 0 {
-                format!("Attached ({attached})")
-              } else {
-                "Detached".to_string()
+              let source_title = match (fs.reader.as_ref(), fs.playback.as_ref()) {
+                (Some(_), Some(_)) => format!("Attached ({attached}, rewound)"),
+                (Some(r), _) if r.is_synced() => format!("Attached ({attached}, frame sync)"),
+                (Some(_), _) => format!("Attached ({attached}, polling)"),
+                (None, Some(p)) => format!("Recording ({})", p.name()),
+                (None, None) => "Detached".to_string(),
               };
               ui.menu_button(source_title, |ui| {
                 ui.menu_button("Attach", |ui| {
@@ -456,11 +460,21 @@ impl AppWindow {
                     }
                   }
                 });
-                if ui
-                  .add_enabled(attached != 0, egui::Button::new("Detach"))
-                  .clicked()
-                {
+                let (open, close) = match (fs.reader.as_ref(), fs.playback.as_ref()) {
+                  (None, Some(_)) => (true, "Close recording"),
+                  _ => (attached > 0, "Detach"),
+                };
+                if ui.add_enabled(open, egui::Button::new(close)).clicked() {
                   results.menu_actions.push(MenuAction::Detach);
+                }
+                let recording = fs.reader.as_ref().and_then(LiveReader::recording);
+                let (label, action) = match recording {
+                  Some(_) => ("⏹ Stop recording", MenuAction::StopRecording),
+                  None => ("⏺ Record…", MenuAction::StartRecording),
+                };
+                let record = ui.add_enabled(fs.reader.is_some(), egui::Button::new(label));
+                if record.clicked() {
+                  results.menu_actions.push(action);
                 }
                 if ui.button("Load from file…").clicked() {
                   results.menu_actions.push(MenuAction::LoadFromFile);
@@ -484,6 +498,7 @@ impl AppWindow {
                 });
               });
 
+              let has_timeline = fs.playback.as_ref().is_some_and(|pb| !pb.is_growing());
               ui.menu_button("View", |ui| self.world.render_view_menu(ui));
 
               ui.menu_button("Overlays", |ui| {
@@ -537,7 +552,11 @@ impl AppWindow {
                 ui.checkbox(fs.show_raw_data_view, "Raw Data View");
                 ui.checkbox(fs.show_patterned_window, "Patterned AI States");
                 ui.checkbox(&mut fs.scripts.show_window, "Scripting");
-                ui.checkbox(&mut self.world.show_camera_hints, "Camera Hints");
+                ui.add_enabled(
+                  has_timeline,
+                  egui::Checkbox::new(&mut self.world.timeline.show, "Camera Timeline"),
+                )
+                .on_disabled_hover_text("Only available while playing back a finished recording");
                 ui.checkbox(
                   &mut self.world.show_exact_camera_controls,
                   "Camera Controls",
@@ -590,15 +609,9 @@ impl AppWindow {
       }
     }
 
-    if self.world.show_camera_hints {
-      let mut open = true;
-      egui::Window::new("Camera Hints")
-        .default_width(420.0)
-        .open(&mut open)
-        .show(egui_ctx, |ui| self.world.render_camera_hints(ui, fs.toasts));
-      if !open {
-        self.world.show_camera_hints = false;
-      }
+    // Not mid-drag, which would write on every frame of it.
+    if !egui_ctx.input(|i| i.pointer.any_down()) {
+      self.world.autosave_timeline(fs.toasts);
     }
 
     // --- NOT LOADED error panel -------------------------------------
@@ -831,6 +844,24 @@ impl AppWindow {
             .world
             .render_status_windows(ctx, ui, fs.inspector.exact_values);
         });
+    }
+
+    if let Some(playback) = fs.playback.as_mut() {
+      let world = &mut self.world;
+      let mut show_timeline = world.timeline.show;
+      if playback.seek_bar(
+        egui_ctx,
+        fs.reader.is_some(),
+        &mut show_timeline,
+        |ui, frame, last| world.render_timeline(ui, frame, last),
+      ) {
+        results.menu_actions.push(MenuAction::GoLive);
+      }
+      self.world.timeline.show = show_timeline;
+    } else if let Some((_, recorded)) = fs.reader.as_ref().and_then(LiveReader::recording)
+      && let Some(frame) = live_bar(egui_ctx, recorded)
+    {
+      results.menu_actions.push(MenuAction::Rewind(frame));
     }
 
     // Ephemeral notifications, on top of everything else.

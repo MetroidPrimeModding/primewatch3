@@ -18,8 +18,9 @@ pub enum CullType {
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
 pub enum CameraMode {
+  // Saved files may still name the removed predictive camera.
+  #[serde(alias = "Predictive")]
   FollowPlayer,
-  Predictive,
   Detached,
   GameCam,
 }
@@ -254,7 +255,7 @@ pub struct WorldSettings {
   pub orbit_player_camera_origin: OrbitPlayerCameraOrigin,
   pub manual_camera_speed: f32,
   pub show_exact_camera_controls: bool,
-  pub show_camera_hints: bool,
+  pub show_timeline: bool,
   pub cam_line_length: f32,
   pub triggers: TriggerRenderConfig,
   pub actors: ActorRenderConfig,
@@ -281,7 +282,7 @@ impl Default for WorldSettings {
       orbit_player_camera_origin: OrbitPlayerCameraOrigin::Center,
       manual_camera_speed: 1.0,
       show_exact_camera_controls: false,
-      show_camera_hints: false,
+      show_timeline: true,
       cam_line_length: 10.0,
       triggers: TriggerRenderConfig::default(),
       actors: ActorRenderConfig::default(),

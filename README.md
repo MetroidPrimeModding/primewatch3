@@ -12,6 +12,9 @@ Dolphin. Works on Windows; Linux and MacOS require a custom build of Dolphin.
 - It should automatically detect and attach to a running Dolphin. If you are running multiple
   instances, you will need to manually select which Dolphin to attach to.
 - Load a memory dump (`mem1.raw` MEM1 image) to inspect a game state offline.
+- Record the attached game with "⏺ Record…"
+- Load a `.mstrm` frame-by-frame recording (same "Load from file…" menu) and scrub through it with
+  the seek bar at the bottom. Space plays or pauses; comma and period step one frame.
 
 ### 3D world view
 
@@ -76,7 +79,11 @@ folders next to it — they're loaded at startup.
 
 Start Dolphin, load Metroid Prime, and Prime Watch will attach on its own.
 
-## Version History
+## Version Historyj
+
+### 1.7.0
+- Memory stream recording and playback
+- Camera setting editor and playback
 
 ### 1.6.2
 - Shadows now show on backfacing collision

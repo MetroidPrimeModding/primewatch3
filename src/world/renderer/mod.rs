@@ -55,9 +55,9 @@ pub use types::{
   TrailColorMode, TriggerRenderConfig, VelocityDisplay, WorldInput, WorldSettings,
 };
 
-mod camera_hints;
-mod hints_ui;
-mod predictive;
+mod timeline;
+mod timeline_settings;
+mod timeline_ui;
 mod types;
 
 fn read_vec3_member(ctx: &Ctx, parent: &GameInstance, name: &str) -> Option<Vec3> {
@@ -129,12 +129,9 @@ pub struct WorldRenderer {
   /// a menu-driven mode switch and preserve the camera's eye position across
   /// it -- see [`camera::preserve_eye_on_mode_switch`].
   prev_camera_mode: CameraMode,
-  predictive_cam: predictive::PredictiveCamera,
-  pub camera_hints: camera_hints::CameraHints,
-  pub show_camera_hints: bool,
-  /// Last good `CGameState::mPlayTime` read; keys camera hints.
+  pub timeline: timeline_ui::TimelineState,
+  /// Last good `CGameState::mPlayTime` read.
   pub igt: Option<f64>,
-  last_update_time: Option<std::time::Instant>,
   pub orbit_player_camera_origin: OrbitPlayerCameraOrigin,
   pub trigger_render_config: TriggerRenderConfig,
   pub actor_render_config: ActorRenderConfig,
@@ -222,6 +219,7 @@ pub struct WorldRenderer {
   pub position_trail_icons: bool,
   pub position_trail_color: TrailColorMode,
   position_trail: trail::PositionTrail,
+  scrubbing: bool,
   /// Whether the predicted beam-shot line is drawn. Toggled from the Tools menu.
   pub shot_path_enabled: bool,
   shot_ray: Option<shot_path::ShotRay>,
@@ -290,11 +288,8 @@ impl WorldRenderer {
       culling: settings.culling,
       camera_mode: settings.camera_mode,
       prev_camera_mode: settings.camera_mode,
-      predictive_cam: predictive::PredictiveCamera::default(),
-      camera_hints: camera_hints::CameraHints::default(),
-      show_camera_hints: settings.show_camera_hints,
+      timeline: timeline_ui::TimelineState::new(settings.show_timeline),
       igt: None,
-      last_update_time: None,
       orbit_player_camera_origin: settings.orbit_player_camera_origin,
       trigger_render_config: settings.triggers,
       actor_render_config: settings.actors,
@@ -327,6 +322,7 @@ impl WorldRenderer {
       position_trail_icons: settings.position_trail_icons,
       position_trail_color: settings.position_trail_color,
       position_trail: trail::PositionTrail::default(),
+      scrubbing: false,
       shot_path_enabled: settings.shot_path_enabled,
       shot_ray: None,
       velocity_display: settings.velocity_display,
@@ -356,9 +352,14 @@ impl WorldRenderer {
   }
 
   pub fn settings(&self) -> WorldSettings {
+    // What the user chose, not what the timeline currently has in their place.
+    let view = self.own_view_settings();
     WorldSettings {
-      culling: self.culling,
-      player_clip: self.player_clip_config,
+      culling: view.culling,
+      player_clip: PlayerClipConfig {
+        enabled: view.hide_in_front,
+        ..self.player_clip_config
+      },
       light_azimuth: self.light_azimuth,
       light_elevation: self.light_elevation,
       shadow: self.shadow_config,
@@ -366,10 +367,10 @@ impl WorldRenderer {
       orbit_player_camera_origin: self.orbit_player_camera_origin,
       manual_camera_speed: self.manual_camera_speed,
       show_exact_camera_controls: self.show_exact_camera_controls,
-      show_camera_hints: self.show_camera_hints,
+      show_timeline: self.timeline.show,
       cam_line_length: self.cam_line_length,
-      triggers: self.trigger_render_config,
-      actors: self.actor_render_config,
+      triggers: view.triggers,
+      actors: view.actors,
       tri_picker_enabled: self.tri_picker_enabled,
       reposition_failsafe_enabled: self.reposition_failsafe_enabled,
       position_trail_enabled: self.position_trail_enabled,
@@ -393,7 +394,7 @@ impl WorldRenderer {
     self.orbit_player_camera_origin = s.orbit_player_camera_origin;
     self.manual_camera_speed = s.manual_camera_speed;
     self.show_exact_camera_controls = s.show_exact_camera_controls;
-    self.show_camera_hints = s.show_camera_hints;
+    self.timeline.show = s.show_timeline;
     self.cam_line_length = s.cam_line_length;
     self.trigger_render_config = s.triggers;
     self.actor_render_config = s.actors;
@@ -450,6 +451,21 @@ impl WorldRenderer {
       ghost.velocity = player.velocity;
       ghost.is_morphed = player.is_morphed;
     }
+  }
+
+  /// Whether memory comes from a recording being scrubbed, which changes how the position trail
+  /// treats time going backwards. Changing it clears the trail and returns true.
+  pub fn set_scrubbing(&mut self, scrubbing: bool) -> bool {
+    let changed = self.scrubbing != scrubbing;
+    if changed {
+      self.scrubbing = scrubbing;
+      self.position_trail.clear();
+    }
+    changed
+  }
+
+  pub fn clear_position_trail(&mut self) {
+    self.position_trail.clear();
   }
 
   /// The Ctrl+`1..5` branch of `PrimeWatch::processInput`: disable ghost slot `i`.
@@ -592,7 +608,12 @@ impl WorldRenderer {
     }
     if self.position_trail_enabled {
       if let (Some(igt), Some(state)) = (self.igt, self.player_movement_state) {
-        self.position_trail.record(igt, self.player.position, state);
+        let position = self.player.position;
+        if self.scrubbing {
+          self.position_trail.record_scrubbing(igt, position, state);
+        } else {
+          self.position_trail.record(igt, position, state);
+        }
       }
     } else {
       self.position_trail.clear();
@@ -675,28 +696,9 @@ impl WorldRenderer {
       self.shot_ray = inputs.as_ref().and_then(shot_path::fire_ray);
     }
 
-    let now = std::time::Instant::now();
-    let dt = self
-      .last_update_time
-      .replace(now)
-      .map_or(0.0, |t| (now - t).as_secs_f32().min(0.1));
-    if self.camera_mode == CameraMode::Predictive {
-      self.predictive_cam.update(predictive::PredictiveFrame {
-        dt,
-        position: self.player.position,
-        velocity: self.player.velocity,
-        user_distance: self.distance,
-        igt: self.igt,
-        hints: &self.camera_hints,
-      });
-    } else {
-      self.predictive_cam.reset();
-    }
-
     // --- camera setup ---
-    let res = camera::compute_camera(&camera::CameraParams {
+    let params = camera::CameraParams {
       camera_mode: self.camera_mode,
-      predictive: self.predictive_cam.pose,
       orbit: self.orbit_player_camera_origin,
       fov: self.fov,
       aspect: self.aspect,
@@ -710,7 +712,8 @@ impl WorldRenderer {
       last_known_non_colliding_pos: self.last_known_non_colliding_pos,
       manual_camera_pos: self.manual_camera_pos,
       game_cam: self.game_cam,
-    });
+    };
+    let res = self.blend_camera(&params, camera::compute_camera(&params));
     self.cam_projection = res.projection;
     self.cam_view = res.view;
     self.cam_eye = res.eye;

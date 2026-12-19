@@ -11,15 +11,22 @@ use crate::structs::prime_structs::GameInstance;
 use super::fsm_diagram::{RECENT_COLORS, show_diagram};
 use super::state_history::{HISTORY_LEN, HistoryMap, StateHistory, observe_all};
 
+fn history_id() -> egui::Id {
+  egui::Id::unique("patterned-state-history")
+}
+
+pub(super) fn clear_history(egui_ctx: &egui::Context) {
+  egui_ctx.data_mut(|d| d.remove::<HistoryMap>(history_id()));
+}
+
 pub(super) fn render_patterned_window(
   egui_ctx: &egui::Context,
   ctx: &Ctx,
   objects: &BTreeMap<TUniqueID, GameInstance>,
   open: &mut bool,
 ) {
-  let history_id = egui::Id::unique("patterned-state-history");
   let history: HistoryMap = egui_ctx.data_mut(|d| {
-    let map = d.get_temp_mut_or_default::<HistoryMap>(history_id);
+    let map = d.get_temp_mut_or_default::<HistoryMap>(history_id());
     observe_all(ctx, objects, map);
     map.clone()
   });

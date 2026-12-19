@@ -279,7 +279,6 @@ impl WorldRenderer {
       &mut self.orbit_player_camera_origin,
       &mut self.manual_camera_speed,
       &mut self.show_exact_camera_controls,
-      &mut self.show_camera_hints,
     );
   }
 
@@ -315,7 +314,6 @@ pub(crate) fn render_view_menu_items(
   orbit: &mut OrbitPlayerCameraOrigin,
   manual_camera_speed: &mut f32,
   show_exact_camera_controls: &mut bool,
-  show_camera_hints: &mut bool,
 ) {
   // Culling. Labels and value mapping are verbatim: "Show Front" selects `BACK`,
   // "Show Back" selects `FRONT`.
@@ -395,14 +393,6 @@ pub(crate) fn render_view_menu_items(
         ui.selectable_value(orbit, OrbitPlayerCameraOrigin::Top, "Top");
         ui.selectable_value(orbit, OrbitPlayerCameraOrigin::Center, "Center");
         ui.selectable_value(orbit, OrbitPlayerCameraOrigin::Bottom, "Bottom");
-      });
-      ui.separator();
-    }
-    ui.selectable_value(camera_mode, CameraMode::Predictive, "Predictive");
-    if *camera_mode == CameraMode::Predictive {
-      ui.separator();
-      ui.indent("camera-predictive", |ui| {
-        ui.checkbox(show_camera_hints, "Camera hints…");
       });
       ui.separator();
     }
@@ -556,7 +546,6 @@ mod tests {
     let mut orbit = OrbitPlayerCameraOrigin::Center;
     let mut speed = 1.0_f32;
     let mut show_controls = false;
-    let mut show_hints = false;
     let mut triggers = TriggerRenderConfig::default();
     let mut actors = ActorRenderConfig::default();
     // FollowPlayer path (orbit sub-group visible).
@@ -572,7 +561,6 @@ mod tests {
         &mut orbit,
         &mut speed,
         &mut show_controls,
-        &mut show_hints,
       );
       render_world_object_menu_items(ui, &mut triggers, &mut actors);
     });
@@ -592,7 +580,6 @@ mod tests {
         &mut orbit,
         &mut speed,
         &mut show_controls,
-        &mut show_hints,
       );
       render_world_object_menu_items(ui, &mut triggers, &mut actors);
     });

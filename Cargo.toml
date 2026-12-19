@@ -1,6 +1,9 @@
+[workspace]
+members = [".", "memstream", "dolphin-capture"]
+
 [package]
 name = "primewatch3"
-version = "1.6.2"
+version = "1.7.0"
 edition = "2024"
 
 [dependencies]
@@ -12,14 +15,15 @@ bimap = "0.6.3"
 
 # tooling
 bstruct = { path = "bstruct" }
+memstream = { path = "memstream" }
 rhai = { version = "1.27", features = ["serde"] }
 
 # gui stuff
-egui = { version = "0.37", features = ["persistence"] }
-egui-wgpu = { version = "0.37", features = ["winit"] }
-egui-winit = "0.37"
-egui_system_font_provider = "0.37"
-egui_extras = { version = "0.37", default-features = false, features = ["svg"] }
+egui = { version = "0.38", features = ["persistence"] }
+egui-wgpu = { version = "0.38", features = ["winit"] }
+egui-winit = "0.38"
+egui_system_font_provider = "0.38"
+egui_extras = { version = "0.38", default-features = false, features = ["svg"] }
 rfd = "0.18"
 
 # serialization
@@ -29,19 +33,24 @@ serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
 
 # gppu
-glam = "0.34"
+glam = { version = "0.34", features = ["serde"] }
 pollster = "1.0"
 wgpu = "30"
 winit = "0.30"
+
+[target.'cfg(any(target_os = "linux", windows))'.dependencies]
+dolphin-capture = { path = "dolphin-capture" }
 
 # Windows-only: real Dolphin process attach (OpenProcess / VirtualQueryEx / ReadProcessMemory)
 [target.'cfg(windows)'.dependencies]
 windows = { version = "0.62", features = [
   "Win32_Foundation",
+  "Win32_Security",
   "Win32_System_Threading",
   "Win32_System_Memory",
   "Win32_System_ProcessStatus",
   "Win32_System_Diagnostics_Debug",
+  "Win32_System_Pipes",
 ] }
 
 # Enable a small amount of optimization in the dev profile.
@@ -50,6 +59,10 @@ opt-level = 1
 
 # Enable a large amount of optimization in the dev profile for dependencies.
 [profile.dev.package."*"]
+opt-level = 3
+
+# `"*"` leaves out workspace members, and seeking a recording is too slow without it.
+[profile.dev.package.memstream]
 opt-level = 3
 
 [profile.release-with-debug]
