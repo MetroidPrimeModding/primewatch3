@@ -96,6 +96,10 @@ impl Playback {
     &self.path
   }
 
+  pub(super) fn position(&self) -> u64 {
+    self.position
+  }
+
   pub(super) fn name(&self) -> std::borrow::Cow<'_, str> {
     let name = self.path.file_name().unwrap_or(self.path.as_os_str());
     name.to_string_lossy()
@@ -192,7 +196,14 @@ impl Playback {
 
   /// The bar along the bottom of the screen, plus its keys: space plays or pauses, comma and
   /// period step a frame. With `attached` there is a live view to return to; true means do so.
-  pub(super) fn seek_bar(&mut self, egui_ctx: &egui::Context, attached: bool) -> bool {
+  /// `above` draws over the controls, given the position and newest frame, and returns a frame to
+  /// seek to.
+  pub(super) fn seek_bar(
+    &mut self,
+    egui_ctx: &egui::Context,
+    attached: bool,
+    above: impl FnOnce(&mut egui::Ui, u64, u64) -> Option<u64>,
+  ) -> bool {
     let mut play = false;
     let mut live = false;
     if !egui_ctx.egui_wants_keyboard_input() {
@@ -207,7 +218,10 @@ impl Playback {
     }
 
     bottom_bar(egui_ctx, |ui| {
-      self.controls(ui, attached, &mut play, &mut live)
+      if let Some(frame) = above(ui, self.position, self.last()) {
+        self.seek_to(frame);
+      }
+      ui.horizontal(|ui| self.controls(ui, attached, &mut play, &mut live));
     });
     if play {
       // Playing on from the newest frame is the live view.
@@ -279,7 +293,7 @@ fn bottom_bar(egui_ctx: &egui::Context, contents: impl FnOnce(&mut egui::Ui)) {
       let margin = frame.total_margin().sum().x;
       frame.show(ui, |ui| {
         ui.set_width(screen_width - margin);
-        ui.horizontal(contents);
+        contents(ui);
       });
     });
 }
@@ -302,29 +316,33 @@ pub(super) fn live_bar(egui_ctx: &egui::Context, recorded: u64) -> Option<u64> {
   }
 
   bottom_bar(egui_ctx, |ui| {
-    ui.colored_label(REC_COLOR, "⏺ REC");
-    let Some(newest) = newest else {
-      ui.label("waiting for a frame…");
-      return;
-    };
-    if ui.button("Pause").on_hover_text("Space").clicked() {
-      rewind = Some(newest);
-    }
-    if ui.button("-1").on_hover_text("Comma").clicked() {
-      rewind = Some(newest.saturating_sub(1));
-    }
-    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-      ui.monospace(format!("{recorded:>7} frames"));
-      ui.label("Live");
-      let mut frame = newest;
-      ui.spacing_mut().slider_width = ui.available_width();
-      let slider = egui::Slider::new(&mut frame, 0..=newest).show_value(false);
-      if ui.add(slider).changed() {
-        rewind = Some(frame);
-      }
-    });
+    ui.horizontal(|ui| live_controls(ui, recorded, &mut rewind));
   });
   rewind
+}
+
+fn live_controls(ui: &mut egui::Ui, recorded: u64, rewind: &mut Option<u64>) {
+  ui.colored_label(REC_COLOR, "⏺ REC");
+  let Some(newest) = recorded.checked_sub(1) else {
+    ui.label("waiting for a frame…");
+    return;
+  };
+  if ui.button("Pause").on_hover_text("Space").clicked() {
+    *rewind = Some(newest);
+  }
+  if ui.button("-1").on_hover_text("Comma").clicked() {
+    *rewind = Some(newest.saturating_sub(1));
+  }
+  ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+    ui.monospace(format!("{recorded:>7} frames"));
+    ui.label("Live");
+    let mut frame = newest;
+    ui.spacing_mut().slider_width = ui.available_width();
+    let slider = egui::Slider::new(&mut frame, 0..=newest).show_value(false);
+    if ui.add(slider).changed() {
+      *rewind = Some(frame);
+    }
+  });
 }
 
 #[cfg(test)]
@@ -461,7 +479,7 @@ mod tests {
         ..Default::default()
       };
       let mut output = ctx.run_ui(input, |ui| {
-        pb.seek_bar(ui.ctx(), false);
+        pb.seek_bar(ui.ctx(), false, |_, _, _| None);
       });
       output.textures_delta.clear();
     };

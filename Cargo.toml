@@ -33,7 +33,7 @@ serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
 
 # gppu
-glam = "0.34"
+glam = { version = "0.34", features = ["serde"] }
 pollster = "1.0"
 wgpu = "30"
 winit = "0.30"

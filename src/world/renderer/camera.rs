@@ -1,6 +1,7 @@
+use std::f32::consts::{PI, TAU};
+
 use glam::{Mat4, Quat, Vec2, Vec3, Vec4};
 
-use super::predictive::PredictivePose;
 use super::types::{CameraMode, GameCamera, OrbitPlayerCameraOrigin};
 
 pub(crate) fn orbit_z_nudge(origin: OrbitPlayerCameraOrigin, morphed: bool) -> f32 {
@@ -54,7 +55,6 @@ pub(super) fn game_cam_view(transform: Mat4) -> Mat4 {
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct CameraParams {
   pub camera_mode: CameraMode,
-  pub predictive: PredictivePose,
   pub orbit: OrbitPlayerCameraOrigin,
   pub fov: f32,
   pub aspect: f32,
@@ -93,17 +93,6 @@ pub(crate) fn compute_camera(p: &CameraParams) -> CameraResult {
         glam::camera::rh::view::look_at_mat4(eye, look_pos, p.up),
       )
     }
-    CameraMode::Predictive => {
-      let proj = perspective(p.fov, p.aspect, p.z_near, p.z_far);
-      let mut look_pos = p.predictive.target;
-      look_pos.z += orbit_z_nudge(p.orbit, p.player_is_morphed);
-      let eye = look_pos + p.predictive.eye_offset();
-      manual_camera_pos = look_pos;
-      (
-        proj,
-        glam::camera::rh::view::look_at_mat4(eye, look_pos, p.up),
-      )
-    }
     CameraMode::GameCam => (p.game_cam.perspective, game_cam_view(p.game_cam.transform)),
     CameraMode::Detached => {
       // First-person fly-cam: `manual_camera_pos` *is* the eye (moved by
@@ -134,6 +123,32 @@ pub(crate) fn compute_camera(p: &CameraParams) -> CameraResult {
   }
 }
 
+/// A view `t` of the way from `a` to `b`. Heading and pitch are interpolated separately rather
+/// than slerping the orientations, which would roll the horizon part way through.
+pub(crate) fn blend(a: CameraResult, b: CameraResult, t: f32) -> CameraResult {
+  let parts = |view: Mat4| {
+    let world = view.inverse();
+    let forward = -world.z_axis.truncate().normalize_or_zero();
+    let up = world.y_axis.truncate().normalize_or_zero();
+    let yaw = forward.y.atan2(forward.x);
+    let pitch = forward.z.clamp(-1.0, 1.0).asin();
+    (world.w_axis.truncate(), yaw, pitch, up)
+  };
+  let (eye_a, yaw_a, pitch_a, up_a) = parts(a.view);
+  let (eye_b, yaw_b, pitch_b, up_b) = parts(b.view);
+  let eye = eye_a.lerp(eye_b, t);
+  let turn = (yaw_b - yaw_a + PI).rem_euclid(TAU) - PI;
+  let (sy, cy) = (yaw_a + turn * t).sin_cos();
+  let (sp, cp) = (pitch_a + (pitch_b - pitch_a) * t).sin_cos();
+  let forward = Vec3::new(cp * cy, cp * sy, sp);
+  CameraResult {
+    projection: a.projection * (1.0 - t) + b.projection * t,
+    view: glam::camera::rh::view::look_at_mat4(eye, eye + forward, up_a.lerp(up_b, t)),
+    eye,
+    manual_camera_pos: a.manual_camera_pos,
+  }
+}
+
 /// Keeps the camera's world-space eye position fixed across a `camera_mode`
 /// switch between `FollowPlayer` and `Detached` (call once, right after the
 /// mode changes and before this frame's [`compute_camera`]). `FollowPlayer`
@@ -156,7 +171,7 @@ pub(crate) fn preserve_eye_on_mode_switch(
   manual_camera_pos: &mut Vec3,
 ) {
   match (prev, new) {
-    (CameraMode::FollowPlayer | CameraMode::Predictive, CameraMode::Detached) => {
+    (CameraMode::FollowPlayer, CameraMode::Detached) => {
       *manual_camera_pos = eye;
     }
     (CameraMode::Detached, CameraMode::FollowPlayer) => {
@@ -245,7 +260,6 @@ mod tests {
   fn base_params() -> CameraParams {
     CameraParams {
       camera_mode: CameraMode::FollowPlayer,
-      predictive: PredictivePose::default(),
       orbit: OrbitPlayerCameraOrigin::Bottom,
       fov: 45.0,
       aspect: 1.5,
@@ -323,20 +337,27 @@ mod tests {
   }
 
   #[test]
-  fn predictive_eye_sits_at_the_pose_azimuth_elevation_and_distance() {
-    let mut p = base_params();
-    p.camera_mode = CameraMode::Predictive;
-    p.predictive = PredictivePose {
-      target: Vec3::new(1.0, 2.0, 3.0),
-      azimuth: -std::f32::consts::FRAC_PI_2, // -Y: right of +X travel
-      elevation: 30.0_f32.to_radians(),
-      distance: 10.0,
+  fn a_blend_runs_between_two_views_with_a_level_horizon() {
+    let view = |eye: Vec3, forward: Vec3| CameraResult {
+      projection: Mat4::IDENTITY,
+      view: glam::camera::rh::view::look_at_mat4(eye, eye + forward, Vec3::Z),
+      eye,
+      manual_camera_pos: eye,
     };
-    let r = compute_camera(&p);
-    let off = r.eye - p.predictive.target;
-    assert!(off.x.abs() < 1e-3 && off.y < 0.0);
-    assert!((off.z.atan2(off.truncate().length()).to_degrees() - 30.0).abs() < 1e-2);
-    assert!((off.length() - 10.0).abs() < 1e-3);
+    let a = || view(Vec3::ZERO, Vec3::new(1.0, 0.0, -0.5).normalize());
+    let b = || {
+      view(
+        Vec3::new(10.0, 0.0, 0.0),
+        Vec3::new(0.0, 1.0, -0.5).normalize(),
+      )
+    };
+    assert!(blend(a(), b(), 0.0).view.abs_diff_eq(a().view, 1e-4));
+    assert!(blend(a(), b(), 1.0).view.abs_diff_eq(b().view, 1e-4));
+
+    let middle = blend(a(), b(), 0.5);
+    assert!(middle.eye.abs_diff_eq(Vec3::new(5.0, 0.0, 0.0), 1e-4));
+    let right = middle.view.inverse().x_axis;
+    assert!(right.z.abs() < 1e-4, "{right}");
   }
 
   #[test]

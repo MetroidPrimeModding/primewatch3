@@ -267,7 +267,7 @@ impl WorldRenderer {
 
   /// Contents of the View menu: Camera / Culling / Lighting & Shadow submenus.
   /// Free functions underneath so the bodies stay testable without a `wgpu::Device`.
-  pub fn render_view_menu(&mut self, ui: &mut egui::Ui, in_playback: bool) {
+  pub fn render_view_menu(&mut self, ui: &mut egui::Ui) {
     render_view_menu_items(
       ui,
       &mut self.culling,
@@ -279,8 +279,6 @@ impl WorldRenderer {
       &mut self.orbit_player_camera_origin,
       &mut self.manual_camera_speed,
       &mut self.show_exact_camera_controls,
-      &mut self.show_camera_hints,
-      in_playback,
     );
   }
 
@@ -316,8 +314,6 @@ pub(crate) fn render_view_menu_items(
   orbit: &mut OrbitPlayerCameraOrigin,
   manual_camera_speed: &mut f32,
   show_exact_camera_controls: &mut bool,
-  show_camera_hints: &mut bool,
-  in_playback: bool,
 ) {
   // Culling. Labels and value mapping are verbatim: "Show Front" selects `BACK`,
   // "Show Back" selects `FRONT`.
@@ -400,14 +396,6 @@ pub(crate) fn render_view_menu_items(
       });
       ui.separator();
     }
-    ui.selectable_value(camera_mode, CameraMode::Predictive, "Predictive");
-    if *camera_mode == CameraMode::Predictive {
-      ui.separator();
-      ui.indent("camera-predictive", |ui| {
-        camera_hints_toggle(ui, show_camera_hints, "Camera hints…", in_playback);
-      });
-      ui.separator();
-    }
     ui.selectable_value(camera_mode, CameraMode::GameCam, "Game Cam");
     ui.selectable_value(camera_mode, CameraMode::Detached, "Detatched");
     if *camera_mode == CameraMode::Detached {
@@ -423,18 +411,6 @@ pub(crate) fn render_view_menu_items(
       ui.separator();
     }
   });
-}
-
-/// The hint editor only works on a recording. The setting is left alone outside playback, so the
-/// window comes back with the next one.
-pub(crate) fn camera_hints_toggle(
-  ui: &mut egui::Ui,
-  show: &mut bool,
-  label: &str,
-  in_playback: bool,
-) {
-  ui.add_enabled(in_playback, egui::Checkbox::new(show, label))
-    .on_disabled_hover_text("Only available while playing back a recording");
 }
 
 pub(crate) fn render_world_object_menu_items(
@@ -570,7 +546,6 @@ mod tests {
     let mut orbit = OrbitPlayerCameraOrigin::Center;
     let mut speed = 1.0_f32;
     let mut show_controls = false;
-    let mut show_hints = false;
     let mut triggers = TriggerRenderConfig::default();
     let mut actors = ActorRenderConfig::default();
     // FollowPlayer path (orbit sub-group visible).
@@ -586,8 +561,6 @@ mod tests {
         &mut orbit,
         &mut speed,
         &mut show_controls,
-        &mut show_hints,
-        true,
       );
       render_world_object_menu_items(ui, &mut triggers, &mut actors);
     });
@@ -607,8 +580,6 @@ mod tests {
         &mut orbit,
         &mut speed,
         &mut show_controls,
-        &mut show_hints,
-        false,
       );
       render_world_object_menu_items(ui, &mut triggers, &mut actors);
     });
