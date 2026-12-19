@@ -1,7 +1,8 @@
-//! The "Camera Hints" window: file load/save and per-hint editing for
-//! [`CameraHints`].
+//! The "Camera Hints" window: per-hint editing for [`CameraHints`].
 
 use egui::{DragValue, Slider, SliderClamping};
+
+use std::path::Path;
 
 use super::WorldRenderer;
 use super::camera_hints::{
@@ -9,13 +10,38 @@ use super::camera_hints::{
 };
 use crate::toast::Toasts;
 
-const FILE_EXT: &str = "ron";
-
 impl WorldRenderer {
-  pub fn render_camera_hints(&mut self, ui: &mut egui::Ui, toasts: &mut Toasts) {
+  /// Keeps the hints matched to the recording being played back, if any, saving the previous
+  /// one's first.
+  pub fn sync_camera_hints(&mut self, recording: Option<&Path>, toasts: &mut Toasts) {
+    let hints = &mut self.camera_hints;
+    if hints.recording() == recording {
+      return;
+    }
+    if let Err(e) = hints.flush() {
+      toasts.error(e);
+    }
+    if let Err(e) = hints.open(recording) {
+      toasts.error(e);
+    }
+  }
+
+  pub fn autosave_camera_hints(&mut self, toasts: &mut Toasts) {
+    if let Err(e) = self.camera_hints.autosave() {
+      toasts.error(e);
+    }
+  }
+
+  pub fn flush_camera_hints(&mut self) {
+    if let Err(e) = self.camera_hints.flush() {
+      eprintln!("{e}");
+    }
+  }
+
+  pub fn render_camera_hints(&mut self, ui: &mut egui::Ui) {
     let igt = self.igt;
     let hints = &mut self.camera_hints;
-    file_row(ui, hints, toasts);
+    file_row(ui, hints);
     ui.separator();
     add_row(ui, hints, igt);
     ui.separator();
@@ -48,53 +74,19 @@ impl WorldRenderer {
   }
 }
 
-fn file_row(ui: &mut egui::Ui, hints: &mut CameraHints, toasts: &mut Toasts) {
-  ui.horizontal(|ui| {
-    let name = hints.path.as_ref().and_then(|p| p.file_name()).map_or_else(
-      || "(unsaved)".to_string(),
-      |n| n.to_string_lossy().into_owned(),
+fn file_row(ui: &mut egui::Ui, hints: &CameraHints) {
+  let Some(path) = hints.path() else {
+    ui.colored_label(
+      ui.visuals().warn_fg_color,
+      "The hint file couldn't be read, so changes won't be saved.",
     );
-    ui.strong(format!("{name}{}", if hints.dirty { " *" } else { "" }));
-  });
-  ui.horizontal(|ui| {
-    if ui.button("New").clicked() {
-      hints.clear();
-    }
-    if ui.button("Load…").clicked()
-      && let Some(path) = rfd::FileDialog::new()
-        .add_filter("Camera hints", &[FILE_EXT])
-        .set_directory(".")
-        .pick_file()
-    {
-      match hints.load(&path) {
-        Ok(()) => toasts.info(format!("Loaded {} hints", hints.hints().len())),
-        Err(e) => toasts.error(format!("Failed to load {}: {e}", path.display())),
-      }
-    }
-    let can_save = hints.path.is_some();
-    if ui
-      .add_enabled(can_save, egui::Button::new("Save"))
-      .clicked()
-      && let Some(path) = hints.path.clone()
-    {
-      save_to(hints, &path, toasts);
-    }
-    if ui.button("Save As…").clicked()
-      && let Some(path) = rfd::FileDialog::new()
-        .add_filter("Camera hints", &[FILE_EXT])
-        .set_directory(".")
-        .set_file_name(format!("camera_hints.{FILE_EXT}"))
-        .save_file()
-    {
-      save_to(hints, &path, toasts);
-    }
-  });
-}
-
-fn save_to(hints: &mut CameraHints, path: &std::path::Path, toasts: &mut Toasts) {
-  match hints.save(path) {
-    Ok(()) => toasts.info(format!("Saved {}", path.display())),
-    Err(e) => toasts.error(format!("Failed to save {}: {e}", path.display())),
+    return;
+  };
+  let name = path.file_name().unwrap_or(path.as_os_str());
+  ui.strong(name.to_string_lossy())
+    .on_hover_text(path.display().to_string());
+  if hints.save_failed() {
+    ui.colored_label(ui.visuals().warn_fg_color, "Not saved.");
   }
 }
 

@@ -3,7 +3,7 @@
 
 use std::fs::File;
 use std::io::{self, Read};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use memstream::Reader;
 
@@ -26,7 +26,7 @@ pub(super) enum Update {
 }
 
 pub(super) struct Playback {
-  name: String,
+  path: PathBuf,
   reader: Reader<File>,
   /// The frame asked for; `shown` catches up in [`Self::load`].
   position: u64,
@@ -80,9 +80,8 @@ impl Playback {
         "recording holds {size:#x} bytes of memory, expected {DOLPHIN_MEMORY_SIZE:#x}"
       )));
     }
-    let name = path.file_name().unwrap_or(path.as_os_str());
     Ok(Self {
-      name: name.to_string_lossy().into_owned(),
+      path: path.to_path_buf(),
       reader,
       position: 0,
       shown: None,
@@ -93,8 +92,13 @@ impl Playback {
     })
   }
 
-  pub(super) fn name(&self) -> &str {
-    &self.name
+  pub(super) fn path(&self) -> &Path {
+    &self.path
+  }
+
+  pub(super) fn name(&self) -> std::borrow::Cow<'_, str> {
+    let name = self.path.file_name().unwrap_or(self.path.as_os_str());
+    name.to_string_lossy()
   }
 
   fn is_growing(&self) -> bool {

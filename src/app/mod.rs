@@ -387,6 +387,9 @@ impl App {
     {
       reader.take_latest(&mut mem.data);
     }
+    window
+      .world
+      .sync_camera_hints(playback.as_ref().map(Playback::path), toasts);
     if window.world.set_scrubbing(playback.is_some()) {
       patterned_window::clear_history(&window.egui_ctx);
     }
@@ -614,6 +617,9 @@ impl ApplicationHandler for App {
     // Leaving the watchpoints armed crashes Dolphin.
     close_reader(&mut self.reader, &mut self.toasts);
     self.save_ui_state();
+    if let Some(window) = self.window.as_mut() {
+      window.world.flush_camera_hints();
+    }
     // egui-winit's Wayland clipboard borrows the display, which `run_app` closes on return:
     // dropping the window any later is a use-after-free.
     self.window = None;

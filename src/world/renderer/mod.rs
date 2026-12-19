@@ -54,6 +54,7 @@ pub use types::{
   OrbitPlayerCameraOrigin, PlayerClipConfig, PlayerGhost, ShadowConfig, TextOverlay,
   TrailColorMode, TriggerRenderConfig, VelocityDisplay, WorldInput, WorldSettings,
 };
+pub(crate) use ui::camera_hints_toggle;
 
 mod camera_hints;
 mod hints_ui;

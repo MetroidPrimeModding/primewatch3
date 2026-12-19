@@ -16,7 +16,7 @@ use crate::mem::globals::{get_main, get_memory_card, get_state_manager, get_twea
 use crate::mem::live_reader::LiveReader;
 use crate::mem::resource_names::ResourceNameDisplay;
 use crate::ui_state;
-use crate::world::renderer::{TrailColorMode, VelocityDisplay};
+use crate::world::renderer::{TrailColorMode, VelocityDisplay, camera_hints_toggle};
 
 use super::icons;
 use super::input::WorldViewInput;
@@ -498,7 +498,8 @@ impl AppWindow {
                 });
               });
 
-              ui.menu_button("View", |ui| self.world.render_view_menu(ui));
+              let in_playback = fs.playback.is_some();
+              ui.menu_button("View", |ui| self.world.render_view_menu(ui, in_playback));
 
               ui.menu_button("Overlays", |ui| {
                 self.world.render_world_object_menus(ui);
@@ -551,7 +552,12 @@ impl AppWindow {
                 ui.checkbox(fs.show_raw_data_view, "Raw Data View");
                 ui.checkbox(fs.show_patterned_window, "Patterned AI States");
                 ui.checkbox(&mut fs.scripts.show_window, "Scripting");
-                ui.checkbox(&mut self.world.show_camera_hints, "Camera Hints");
+                camera_hints_toggle(
+                  ui,
+                  &mut self.world.show_camera_hints,
+                  "Camera Hints",
+                  in_playback,
+                );
                 ui.checkbox(
                   &mut self.world.show_exact_camera_controls,
                   "Camera Controls",
@@ -604,15 +610,19 @@ impl AppWindow {
       }
     }
 
-    if self.world.show_camera_hints {
+    if self.world.show_camera_hints && fs.playback.is_some() {
       let mut open = true;
       egui::Window::new("Camera Hints")
         .default_width(420.0)
         .open(&mut open)
-        .show(egui_ctx, |ui| self.world.render_camera_hints(ui, fs.toasts));
+        .show(egui_ctx, |ui| self.world.render_camera_hints(ui));
       if !open {
         self.world.show_camera_hints = false;
       }
+    }
+    // Not mid-drag, which would write on every frame of it.
+    if !egui_ctx.input(|i| i.pointer.any_down()) {
+      self.world.autosave_camera_hints(fs.toasts);
     }
 
     // --- NOT LOADED error panel -------------------------------------

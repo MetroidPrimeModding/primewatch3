@@ -1,6 +1,7 @@
 //! Camera hints for [`super::types::CameraMode::Predictive`]: a time-keyed list
 //! of directions ("from 12.3s sit 90 degrees to the side, 25 units out") that a
-//! TAS author can save alongside a run.
+//! TAS author writes while playing back a recording. They are kept in a file
+//! beside it (see [`sidecar_path`]) and apply only while it is open.
 //!
 //! Hints are keyed by in-game time (`CGameState::mPlayTime`), not wall-clock, so
 //! they hold under pause, frame advance and rewinds. Resolution is stateless: the
@@ -8,6 +9,7 @@
 //! each setting it names overriding earlier ones. Scrubbing backwards therefore
 //! just works.
 
+use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
@@ -133,9 +135,23 @@ struct HintFile {
 #[derive(Default)]
 pub struct CameraHints {
   hints: Vec<CameraHint>,
-  pub path: Option<PathBuf>,
-  pub dirty: bool,
+  recording: Option<PathBuf>,
+  /// Where edits are saved. `None` without a recording, or when its hint file couldn't be read,
+  /// so that it isn't overwritten.
+  path: Option<PathBuf>,
+  dirty: bool,
+  /// Stops [`autosave`](Self::autosave) retrying every frame; the next edit clears it.
+  save_failed: bool,
   next_uid: u64,
+}
+
+/// `run.mstrm` keeps its hints in `run_hints.ron`.
+fn sidecar_path(recording: &Path) -> PathBuf {
+  let mut name = recording
+    .file_stem()
+    .map_or_else(OsString::new, OsString::from);
+  name.push("_hints.ron");
+  recording.with_file_name(name)
 }
 
 impl CameraHints {
@@ -159,20 +175,71 @@ impl CameraHints {
 
   pub fn remove(&mut self, uid: u64) {
     self.hints.retain(|h| h.uid != uid);
-    self.dirty = true;
+    self.mark_dirty();
   }
 
   /// Re-sort after a time edit and mark the file as having unsaved changes.
   pub fn touch(&mut self) {
     self.hints.sort_by(|a, b| a.time.total_cmp(&b.time));
-    self.dirty = true;
+    self.mark_dirty();
   }
 
-  /// Drop all hints and detach from any file.
-  pub fn clear(&mut self) {
+  fn mark_dirty(&mut self) {
+    self.dirty = true;
+    self.save_failed = false;
+  }
+
+  pub fn recording(&self) -> Option<&Path> {
+    self.recording.as_deref()
+  }
+
+  pub fn path(&self) -> Option<&Path> {
+    self.path.as_deref()
+  }
+
+  pub fn save_failed(&self) -> bool {
+    self.save_failed
+  }
+
+  /// Replaces the hints with those of `recording`. Unsaved edits are dropped, so
+  /// [`flush`](Self::flush) first.
+  pub fn open(&mut self, recording: Option<&Path>) -> Result<(), String> {
     self.hints.clear();
+    self.recording = recording.map(Path::to_path_buf);
     self.path = None;
     self.dirty = false;
+    self.save_failed = false;
+    let Some(path) = recording.map(sidecar_path) else {
+      return Ok(());
+    };
+    let fail = |e: String| format!("Failed to load {}: {e}", path.display());
+    if path.try_exists().map_err(|e| fail(e.to_string()))? {
+      self.load(&path).map_err(fail)?;
+    }
+    self.path = Some(path);
+    Ok(())
+  }
+
+  /// Saves unsaved edits, unless that already failed since the last one.
+  pub fn autosave(&mut self) -> Result<(), String> {
+    if self.save_failed {
+      Ok(())
+    } else {
+      self.flush()
+    }
+  }
+
+  /// Saves unsaved edits.
+  pub fn flush(&mut self) -> Result<(), String> {
+    let Some(path) = self.path.as_ref().filter(|_| self.dirty) else {
+      return Ok(());
+    };
+    let result = self
+      .save(path)
+      .map_err(|e| format!("Failed to save {}: {e}", path.display()));
+    self.dirty = result.is_err();
+    self.save_failed = result.is_err();
+    result
   }
 
   fn alloc_uid(&mut self) -> u64 {
@@ -212,7 +279,7 @@ impl CameraHints {
     r
   }
 
-  pub fn load(&mut self, path: &Path) -> Result<(), String> {
+  fn load(&mut self, path: &Path) -> Result<(), String> {
     let text = std::fs::read_to_string(path).map_err(|e| e.to_string())?;
     let file: HintFile = ron::from_str(&text).map_err(|e| e.to_string())?;
     self.hints = file.hints;
@@ -220,21 +287,19 @@ impl CameraHints {
       self.hints[i].uid = self.alloc_uid();
     }
     self.hints.sort_by(|a, b| a.time.total_cmp(&b.time));
-    self.path = Some(path.to_path_buf());
-    self.dirty = false;
     Ok(())
   }
 
-  pub fn save(&mut self, path: &Path) -> Result<(), String> {
+  fn save(&self, path: &Path) -> Result<(), String> {
     let file = HintFile {
       hints: self.hints.clone(),
     };
     let text = ron::ser::to_string_pretty(&file, ron::ser::PrettyConfig::default())
       .map_err(|e| e.to_string())?;
-    std::fs::write(path, text).map_err(|e| e.to_string())?;
-    self.path = Some(path.to_path_buf());
-    self.dirty = false;
-    Ok(())
+    // Renamed into place so that dying mid-write can't truncate the old file.
+    let partial = path.with_extension("ron.tmp");
+    std::fs::write(&partial, text).map_err(|e| e.to_string())?;
+    std::fs::rename(&partial, path).map_err(|e| e.to_string())
   }
 }
 
@@ -288,27 +353,55 @@ mod tests {
     assert_eq!(r.active, Some(h.hints()[1].uid));
   }
 
+  fn temp_recording(name: &str) -> PathBuf {
+    std::env::temp_dir().join(format!("pw-hints-{name}-{}.mstrm", std::process::id()))
+  }
+
   #[test]
-  fn ron_round_trip_keeps_hints_and_drops_uids() {
+  fn hints_are_kept_beside_their_recording() {
+    let recording = temp_recording("keep");
+    let sidecar = sidecar_path(&recording);
+    assert!(sidecar.to_str().unwrap().ends_with("_hints.ron"));
+    assert_eq!(sidecar.parent(), recording.parent());
+
+    let mut h = CameraHints::default();
+    h.open(Some(&recording)).unwrap();
+    h.flush().unwrap();
+    assert!(!sidecar.exists(), "nothing edited, nothing written");
+
     let mut a = CameraHint::new(1.5);
     a.angle = Some(AngleHint::Nearest(90.0));
     a.note = "wall bounce".into();
     a.cut = true;
-    let mut h = with(vec![a.clone()]);
-    let path = std::env::temp_dir().join("primewatch_hints_test.ron");
-    h.save(&path).unwrap();
+    h.add(a.clone());
+    h.autosave().unwrap();
     assert!(!h.dirty);
 
-    let mut loaded = CameraHints::default();
-    loaded.load(&path).unwrap();
-    let _ = std::fs::remove_file(&path);
-    assert_eq!(loaded.hints().len(), 1);
-    let got = &loaded.hints()[0];
+    h.open(None).unwrap();
+    assert!(h.hints().is_empty() && h.path().is_none());
+    h.open(Some(&recording)).unwrap();
+    let got = &h.hints()[0];
     assert_eq!(
       (got.time, &got.angle, &got.note, got.cut),
       (1.5, &a.angle, &a.note, true)
     );
     assert_ne!(got.uid, 0);
+    std::fs::remove_file(sidecar).unwrap();
+  }
+
+  #[test]
+  fn an_unreadable_hint_file_is_not_overwritten() {
+    let recording = temp_recording("bad");
+    let sidecar = sidecar_path(&recording);
+    std::fs::write(&sidecar, "not ron").unwrap();
+
+    let mut h = CameraHints::default();
+    assert!(h.open(Some(&recording)).is_err());
+    h.add(CameraHint::new(1.0));
+    h.autosave().unwrap();
+    h.flush().unwrap();
+    assert_eq!(std::fs::read_to_string(&sidecar).unwrap(), "not ron");
+    std::fs::remove_file(sidecar).unwrap();
   }
 
   #[test]
