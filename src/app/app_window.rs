@@ -498,7 +498,7 @@ impl AppWindow {
                 });
               });
 
-              let in_playback = fs.playback.is_some();
+              let has_timeline = fs.playback.as_ref().is_some_and(|pb| !pb.is_growing());
               ui.menu_button("View", |ui| self.world.render_view_menu(ui));
 
               ui.menu_button("Overlays", |ui| {
@@ -553,9 +553,10 @@ impl AppWindow {
                 ui.checkbox(fs.show_patterned_window, "Patterned AI States");
                 ui.checkbox(&mut fs.scripts.show_window, "Scripting");
                 ui.add_enabled(
-                  in_playback,
+                  has_timeline,
                   egui::Checkbox::new(&mut self.world.timeline.show, "Camera Timeline"),
-                );
+                )
+                .on_disabled_hover_text("Only available while playing back a finished recording");
                 ui.checkbox(
                   &mut self.world.show_exact_camera_controls,
                   "Camera Controls",
@@ -847,11 +848,16 @@ impl AppWindow {
 
     if let Some(playback) = fs.playback.as_mut() {
       let world = &mut self.world;
-      if playback.seek_bar(egui_ctx, fs.reader.is_some(), |ui, frame, last| {
-        world.render_timeline(ui, frame, last)
-      }) {
+      let mut show_timeline = world.timeline.show;
+      if playback.seek_bar(
+        egui_ctx,
+        fs.reader.is_some(),
+        &mut show_timeline,
+        |ui, frame, last| world.render_timeline(ui, frame, last),
+      ) {
         results.menu_actions.push(MenuAction::GoLive);
       }
+      self.world.timeline.show = show_timeline;
     } else if let Some((_, recorded)) = fs.reader.as_ref().and_then(LiveReader::recording)
       && let Some(frame) = live_bar(egui_ctx, recorded)
     {

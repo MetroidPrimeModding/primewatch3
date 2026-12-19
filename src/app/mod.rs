@@ -387,10 +387,12 @@ impl App {
     {
       reader.take_latest(&mut mem.data);
     }
+    // A recording in progress has no timeline yet.
+    let finished = playback.as_ref().filter(|pb| !pb.is_growing());
     window
       .world
-      .sync_timeline(playback.as_ref().map(Playback::path), toasts);
-    if let Some(pb) = playback.as_ref() {
+      .sync_timeline(finished.map(Playback::path), toasts);
+    if let Some(pb) = finished {
       window.world.apply_timeline(pb.position());
     }
     if window.world.set_scrubbing(playback.is_some()) {

@@ -105,7 +105,8 @@ impl Playback {
     name.to_string_lossy()
   }
 
-  fn is_growing(&self) -> bool {
+  /// Whether the recording is still being written.
+  pub(super) fn is_growing(&self) -> bool {
     self.growing.is_some()
   }
 
@@ -197,11 +198,12 @@ impl Playback {
   /// The bar along the bottom of the screen, plus its keys: space plays or pauses, comma and
   /// period step a frame. With `attached` there is a live view to return to; true means do so.
   /// `above` draws over the controls, given the position and newest frame, and returns a frame to
-  /// seek to.
+  /// seek to. `show_timeline` is toggled by a button, offered once the recording is finished.
   pub(super) fn seek_bar(
     &mut self,
     egui_ctx: &egui::Context,
     attached: bool,
+    show_timeline: &mut bool,
     above: impl FnOnce(&mut egui::Ui, u64, u64) -> Option<u64>,
   ) -> bool {
     let mut play = false;
@@ -221,7 +223,7 @@ impl Playback {
       if let Some(frame) = above(ui, self.position, self.last()) {
         self.seek_to(frame);
       }
-      ui.horizontal(|ui| self.controls(ui, attached, &mut play, &mut live));
+      ui.horizontal(|ui| self.controls(ui, attached, show_timeline, &mut play, &mut live));
     });
     if play {
       // Playing on from the newest frame is the live view.
@@ -234,7 +236,14 @@ impl Playback {
     live
   }
 
-  fn controls(&mut self, ui: &mut egui::Ui, attached: bool, play: &mut bool, live: &mut bool) {
+  fn controls(
+    &mut self,
+    ui: &mut egui::Ui,
+    attached: bool,
+    show_timeline: &mut bool,
+    play: &mut bool,
+    live: &mut bool,
+  ) {
     let button = egui::Button::new(if self.playing { "Pause" } else { "Play" })
       .min_size(egui::vec2(48.0, 0.0));
     if ui.add(button).on_hover_text("Space").clicked() {
@@ -259,6 +268,12 @@ impl Playback {
     }
     if self.is_growing() {
       ui.colored_label(REC_COLOR, "⏺ REC");
+    } else if ui
+      .add(egui::Button::new("Timeline").selected(*show_timeline))
+      .on_hover_text("Show or hide the camera timeline editor")
+      .clicked()
+    {
+      *show_timeline = !*show_timeline;
     }
 
     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
@@ -479,7 +494,7 @@ mod tests {
         ..Default::default()
       };
       let mut output = ctx.run_ui(input, |ui| {
-        pb.seek_bar(ui.ctx(), false, |_, _, _| None);
+        pb.seek_bar(ui.ctx(), false, &mut false, |_, _, _| None);
       });
       output.textures_delta.clear();
     };

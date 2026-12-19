@@ -68,6 +68,15 @@ pub struct TimelineState {
   last_frame: u64,
 }
 
+impl TimelineState {
+  pub fn new(show: bool) -> Self {
+    Self {
+      show,
+      ..Default::default()
+    }
+  }
+}
+
 impl Default for TimelineState {
   fn default() -> Self {
     Self {
@@ -186,7 +195,8 @@ impl WorldRenderer {
 
   /// Sets the camera and view settings from the timeline. Call once a frame during playback.
   pub fn apply_timeline(&mut self, frame: u64) {
-    if !self.timeline.show || !self.timeline.drive {
+    // Hiding the editor leaves the timeline in charge, so it can be watched without it.
+    if !self.timeline.drive {
       self.release_timeline();
       return;
     }
@@ -283,7 +293,8 @@ impl WorldRenderer {
   /// Draws the timeline for a recording whose newest frame is `last`, positioned on `frame`.
   /// Returns the frame to seek to.
   pub fn render_timeline(&mut self, ui: &mut egui::Ui, frame: u64, last: u64) -> Option<u64> {
-    if !self.timeline.show {
+    // No recording: it is still being written.
+    if !self.timeline.show || self.timeline.recording.is_none() {
       return None;
     }
     let now = Now {

@@ -288,7 +288,7 @@ impl WorldRenderer {
       culling: settings.culling,
       camera_mode: settings.camera_mode,
       prev_camera_mode: settings.camera_mode,
-      timeline: Default::default(),
+      timeline: timeline_ui::TimelineState::new(settings.show_timeline),
       igt: None,
       orbit_player_camera_origin: settings.orbit_player_camera_origin,
       trigger_render_config: settings.triggers,
@@ -367,6 +367,7 @@ impl WorldRenderer {
       orbit_player_camera_origin: self.orbit_player_camera_origin,
       manual_camera_speed: self.manual_camera_speed,
       show_exact_camera_controls: self.show_exact_camera_controls,
+      show_timeline: self.timeline.show,
       cam_line_length: self.cam_line_length,
       triggers: view.triggers,
       actors: view.actors,
@@ -393,6 +394,7 @@ impl WorldRenderer {
     self.orbit_player_camera_origin = s.orbit_player_camera_origin;
     self.manual_camera_speed = s.manual_camera_speed;
     self.show_exact_camera_controls = s.show_exact_camera_controls;
+    self.timeline.show = s.show_timeline;
     self.cam_line_length = s.cam_line_length;
     self.trigger_render_config = s.triggers;
     self.actor_render_config = s.actors;
