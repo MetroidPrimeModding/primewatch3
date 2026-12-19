@@ -83,6 +83,7 @@ Start Dolphin, load Metroid Prime, and Prime Watch will attach on its own.
 
 ### 1.7.0
 - Memory stream recording and playback
+- Camera setting editor and playback
 
 ### 1.6.2
 - Shadows now show on backfacing collision

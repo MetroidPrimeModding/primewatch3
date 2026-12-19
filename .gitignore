@@ -12,3 +12,4 @@
 profile.json.gz
 # local recordings
 *.mstrm
+/captures/
