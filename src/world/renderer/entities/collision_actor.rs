@@ -99,8 +99,6 @@ impl WorldRenderer {
       self
         .render_buff
         .add_lines(&shapes::generate_cube_lines(min, max, color));
-    } else {
-      eprintln!("Uhoh! unknown collision actor!");
     }
   }
 }
