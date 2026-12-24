@@ -105,7 +105,6 @@ mod tests {
       size: 0,
       decomp_name: name.into(),
       extends: vec![],
-      members_by_offset: Default::default(),
       members_by_name: Default::default(),
       members_by_order: Default::default(),
     };

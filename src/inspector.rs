@@ -468,7 +468,6 @@ mod tests {
       size: 0,
       decomp_name: name.into(),
       extends: vec![],
-      members_by_offset: BTreeMap::new(),
       members_by_name: BTreeMap::new(),
       members_by_order: Vec::new(),
     }

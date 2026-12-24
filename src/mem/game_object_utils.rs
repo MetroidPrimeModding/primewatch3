@@ -313,7 +313,6 @@ mod tests {
       size: 8,
       decomp_name: "SObjectTag".into(),
       extends: vec![],
-      members_by_offset: BTreeMap::new(),
       members_by_name: BTreeMap::new(),
       members_by_order: Vec::new(),
     };

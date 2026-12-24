@@ -179,7 +179,6 @@ impl WorldRenderer {
           for (i, v) in h.verts.iter().enumerate() {
             if exact {
               ui.label(format!("  p{i} ({:.8}, {:.8}, {:.8})", v.x, v.y, v.z));
-              // ui.label(format!("  p{i} ({:x}, {:.x}, {:.x})", v.x.to_bits(), v.y.to_bits(), v.z.to_bits()));
             } else {
               ui.label(format!("  p{i} ({:.3}, {:.3}, {:.3})", v.x, v.y, v.z));
             }

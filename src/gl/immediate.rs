@@ -111,28 +111,6 @@ impl ImmediateModeBuffer {
     self.add_tris(&[a, b, c]);
   }
 
-  /// `addQuad(vec3, vec3, vec3, vec3)` — note `d` reuses the `[1, 0, 0]`
-  /// barycentric.
-  pub fn add_quad(&mut self, a: Vec3, b: Vec3, c: Vec3, d: Vec3) {
-    let n = (a - b).cross(a - c).normalize();
-    let mk = |pos: Vec3, bary: [f32; 3]| Vert {
-      pos: pos.to_array(),
-      color: self.current_color,
-      normal: n.to_array(),
-      barycentric: bary,
-    };
-    let va = mk(a, [1.0, 0.0, 0.0]);
-    let vb = mk(b, [0.0, 1.0, 0.0]);
-    let vc = mk(c, [0.0, 0.0, 1.0]);
-    let vd = mk(d, [1.0, 0.0, 0.0]);
-    self.add_quad_vert(va, vb, vc, vd);
-  }
-
-  /// `addQuad(Vert, Vert, Vert, Vert)`.
-  pub fn add_quad_vert(&mut self, a: Vert, b: Vert, c: Vert, d: Vert) {
-    self.add_tris(&[a, b, c, c, d, a]);
-  }
-
   /// `addLines`: push a transformed copy of each input.
   pub fn add_lines(&mut self, verts: &[Vert]) {
     let vt = self.vert_transform;
@@ -225,24 +203,6 @@ mod tests {
     assert_eq!(v[0].barycentric, [1.0, 0.0, 0.0]);
     assert_eq!(v[1].barycentric, [0.0, 1.0, 0.0]);
     assert_eq!(v[2].barycentric, [0.0, 0.0, 1.0]);
-  }
-
-  #[test]
-  fn add_quad_pushes_six_tri_verts_in_abccda_order() {
-    let mut imm = ImmediateModeBuffer::new();
-    let a = Vec3::new(0.0, 0.0, 0.0);
-    let b = Vec3::new(1.0, 0.0, 0.0);
-    let c = Vec3::new(1.0, 1.0, 0.0);
-    let d = Vec3::new(0.0, 1.0, 0.0);
-    imm.add_quad(a, b, c, d);
-    let v = imm.tri_verts();
-    assert_eq!(v.len(), 6);
-    assert_eq!(v[0].pos, a.to_array());
-    assert_eq!(v[1].pos, b.to_array());
-    assert_eq!(v[2].pos, c.to_array());
-    assert_eq!(v[3].pos, c.to_array());
-    assert_eq!(v[4].pos, d.to_array());
-    assert_eq!(v[5].pos, a.to_array());
   }
 
   #[test]

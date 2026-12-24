@@ -125,9 +125,7 @@ impl CMaterialList {
 #[derive(Default, Clone)]
 pub struct CollisionMesh {
   pub raw_verts: Vec<Vec3>,
-  pub raw_vert_materials: Vec<u16>,
   pub raw_edges: Vec<[u16; 2]>,
-  pub raw_edge_materials: Vec<u16>,
   pub raw_polys: Vec<[u16; 3]>,
   pub raw_poly_materials: Vec<u16>,
   pub min: Vec3,
@@ -197,11 +195,6 @@ pub fn load_mesh(ctx: &Ctx, area: &GameInstance) -> Option<CollisionMesh> {
   let poly_start = collision.get_member(ctx, "polyEdges")?.address;
   let vert_start = collision.get_member(ctx, "verts")?.address;
 
-  // TODO: the C++ `WorldRenderer::loadMesh` reads the per-vertex materials from
-  // the `polyEdges` pointer, not `vertMats` — an apparent bug in the original.
-  // Preserved verbatim; `raw_vert_materials` is unused by `build_vertices`.
-  let vert_material_start = collision.get_member(ctx, "polyEdges")?.address;
-  let edge_material_start = collision.get_member(ctx, "edgeMats")?.address;
   let poly_material_start = collision.get_member(ctx, "polyMats")?.address;
 
   let mem = ctx.mem;
@@ -223,15 +216,6 @@ pub fn load_mesh(ctx: &Ctx, area: &GameInstance) -> Option<CollisionMesh> {
       mem.read_f32(base.wrapping_add(8)).unwrap_or(0.0),
     ));
   }
-  // separate loop for locality reasons
-  for i in 0..vert_count {
-    res.raw_vert_materials.push(
-      mem
-        .read_u8(vert_material_start.wrapping_add(i))
-        .unwrap_or(0) as u16,
-    );
-  }
-
   for i in 0..edge_count {
     let base = edge_start.wrapping_add(i.wrapping_mul(4));
     res.raw_edges.push([
@@ -239,14 +223,6 @@ pub fn load_mesh(ctx: &Ctx, area: &GameInstance) -> Option<CollisionMesh> {
       mem.read_u16(base.wrapping_add(2)).unwrap_or(0),
     ]);
   }
-  for i in 0..edge_count {
-    res.raw_edge_materials.push(
-      mem
-        .read_u8(edge_material_start.wrapping_add(i))
-        .unwrap_or(0) as u16,
-    );
-  }
-
   for i in 0..poly_count {
     let base = poly_start.wrapping_add(i.wrapping_mul(6));
     res.raw_polys.push([

@@ -78,12 +78,6 @@ impl WorldRenderer {
     entity: &GameInstance,
     is_highlighted: bool,
   ) {
-    // let has_solid = entity
-    //   .get_member(ctx, "collisionPrimitive")
-    //   .and_then(|p| p.get_member(ctx, "material"))
-    //   .and_then(|m| m.read_u64(ctx))
-    //   .is_some_and(|mask| CMaterialList(mask).contains(CMaterialList::SOLID));
-
     let actor_is_solid = entity
       .get_member(ctx, "material")
       .and_then(|m| m.read_u64(ctx))

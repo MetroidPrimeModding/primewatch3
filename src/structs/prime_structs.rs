@@ -119,11 +119,6 @@ impl GameEnum {
     }
   }
 
-  #[allow(unused)]
-  pub fn get_value_by_name(&self, name: &str) -> Option<i64> {
-    self.values.get_by_left(name).cloned()
-  }
-
   /// Not on the per-frame hot path (enum-value formatting for UI display), so
   /// this stays an owned `String` rather than exposing the interned `Rc<str>`.
   pub fn get_name_by_value(&self, value: i64) -> Option<String> {
@@ -139,10 +134,8 @@ pub struct GameStruct {
   #[cfg_attr(not(test), expect(dead_code, reason = "read by layout_check"))]
   pub decomp_name: TypeName,
   pub extends: Vec<TypeName>,
-  pub members_by_offset: BTreeMap<i64, GameMember>,
   pub members_by_name: BTreeMap<MemberName, GameMember>,
-  /// Declaration order, preserved so bitfields sharing one offset all survive
-  /// (`members_by_offset` keeps only the last member at a given offset).
+  /// Declaration order, preserved so bitfields sharing one offset all survive.
   pub members_by_order: Vec<GameMember>,
 }
 
@@ -164,7 +157,6 @@ impl GameStruct {
         .iter()
         .map(|it| it.value.as_str().into())
         .collect(),
-      members_by_offset: BTreeMap::new(),
       members_by_name: BTreeMap::new(),
       members_by_order: Vec::new(),
     };
@@ -177,7 +169,6 @@ impl GameStruct {
   }
 
   pub fn insert_member(&mut self, member: &GameMember) {
-    self.members_by_offset.insert(member.offset, member.clone());
     self
       .members_by_name
       .insert(member.name.clone(), member.clone());
@@ -235,11 +226,6 @@ impl GameMember {
       array_length: member.array_length.map(|it| it.value()),
       pointer: member.pointer,
     }
-  }
-
-  #[allow(unused)]
-  pub fn get_type(&self, game_structs: &GameStructs) -> Option<Rc<GameStruct>> {
-    game_structs.get_struct_by_name(&self.type_name)
   }
 }
 
@@ -459,7 +445,6 @@ mod tests {
       size,
       decomp_name: name.into(),
       extends: extends.iter().map(|it| (*it).into()).collect(),
-      members_by_offset: BTreeMap::new(),
       members_by_name: BTreeMap::new(),
       members_by_order: Vec::new(),
     };
@@ -494,8 +479,6 @@ mod tests {
       &[bit("closing", 7), bit("wasOpen", 6), bit("isOpen", 5)],
     );
 
-    // `members_by_offset` collapses them to one; `members_by_order` keeps all.
-    assert_eq!(s.members_by_offset.len(), 1);
     let names: Vec<_> = s.members_by_order.iter().map(|m| m.name.as_ref()).collect();
     assert_eq!(names, ["closing", "wasOpen", "isOpen"]);
   }

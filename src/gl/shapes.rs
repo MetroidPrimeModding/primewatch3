@@ -133,13 +133,6 @@ pub fn generate_cube(min: Vec3, max: Vec3, color: Vec4) -> Vec<Vert> {
   verts
 }
 
-/// Solid box specified by centre + full size —
-/// `ShapeGenerator::generateCubeFromCenter`.
-#[allow(dead_code)]
-pub fn generate_cube_from_center(center: Vec3, size: Vec3, color: Vec4) -> Vec<Vert> {
-  generate_cube(center - size / 2.0, center + size / 2.0, color)
-}
-
 /// Box wireframe as 24 line vertices (12 edges).
 ///
 /// `ShapeGenerator::generateCubeLines`. Verbatim C++ quirk: every vertex gets
@@ -494,17 +487,6 @@ mod tests {
     for v in &verts {
       assert!((Vec3::from_array(v.normal).length() - 1.0).abs() < EPS);
     }
-  }
-
-  #[test]
-  fn cube_from_center_matches_derived_corners() {
-    let center = Vec3::new(1.0, 2.0, 3.0);
-    let size = Vec3::new(2.0, 4.0, 6.0);
-    let color = Vec4::new(0.25, 0.5, 0.75, 1.0);
-    assert_eq!(
-      generate_cube_from_center(center, size, color),
-      generate_cube(center - size / 2.0, center + size / 2.0, color)
-    );
   }
 
   #[test]
