@@ -11,6 +11,7 @@ use std::time::{Duration, Instant};
 use crate::app::{DEFS_DIR, load_defs};
 use crate::ctx::Ctx;
 #[cfg(any(target_os = "linux", windows))]
+use crate::mem::area_utils::get_areas;
 use crate::mem::dolphin_memory::DolphinMemoryAccess;
 use crate::mem::game_memory::GameMemory;
 use crate::mem::game_version::GameVersion;
@@ -132,37 +133,18 @@ struct Area {
 }
 
 fn read_areas(ctx: &Ctx) -> Vec<Area> {
-  let mut areas = Vec::new();
-  let Some(world) = get_state_manager(ctx).and_then(|sm| sm.get_member(ctx, "world")) else {
-    return areas;
-  };
-  let Some(list) = world.get_member(ctx, "areas") else {
-    return areas;
-  };
-  let count = list
-    .get_member(ctx, "count")
-    .and_then(|c| c.read_u32(ctx))
-    .unwrap_or(0);
-  let Some(first) = list.get_member(ctx, "first") else {
-    return areas;
-  };
-  for i in 0..count {
-    let Some(area) = first.element(ctx, i).get_member(ctx, "value") else {
-      continue;
-    };
-    let chain = area
-      .get_member(ctx, "curChain")
-      .and_then(|c| c.read_u32(ctx))
-      .map(|c| c as i32);
-    let bounds = |name: &str| {
+  get_areas(ctx)
+    .into_iter()
+    .filter_map(|area| {
+      let chain = area.get_member(ctx, "curChain")?.read_u32(ctx)? as i32;
       let aabb = area.get_member(ctx, "aabb")?;
-      read_vec3_member(ctx, &aabb, name)
-    };
-    if let (Some(chain), Some(lo), Some(hi)) = (chain, bounds("min"), bounds("max")) {
-      areas.push(Area { lo, hi, chain });
-    }
-  }
-  areas
+      Some(Area {
+        lo: read_vec3_member(ctx, &aabb, "min")?,
+        hi: read_vec3_member(ctx, &aabb, "max")?,
+        chain,
+      })
+    })
+    .collect()
 }
 
 /// Inclusive overlap, as `CAABox::DoBoundsOverlap`.
