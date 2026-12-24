@@ -38,7 +38,10 @@ pub(super) fn apply_menu_action(action: MenuAction, fs: &mut FrameState) {
           *fs.reader = Some(r);
           println!("Attached to Dolphin pid {pid}");
         }
-        Err(e) => eprintln!("Failed to attach to Dolphin pid {pid}: {e}"),
+        Err(e) => {
+          eprintln!("Failed to attach to Dolphin pid {pid}: {e}");
+          fs.toasts.error(format!("Failed to attach to Dolphin: {e}"));
+        }
       }
     }
     MenuAction::Detach => {
@@ -68,7 +71,11 @@ pub(super) fn apply_menu_action(action: MenuAction, fs: &mut FrameState) {
         } else {
           match fs.mem.load_from_file(&path.to_string_lossy()) {
             Ok(()) => println!("Loaded {}", path.display()),
-            Err(err) => eprintln!("Failed to load {}: {err}", path.display()),
+            Err(err) => {
+              eprintln!("Failed to load {}: {err}", path.display());
+              fs.toasts
+                .error(format!("Failed to load memory dump: {err}"));
+            }
           }
         }
       }
