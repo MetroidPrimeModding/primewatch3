@@ -10,8 +10,8 @@ use std::time::{Duration, Instant};
 
 use crate::app::{DEFS_DIR, load_defs};
 use crate::ctx::Ctx;
-#[cfg(any(target_os = "linux", windows))]
 use crate::mem::area_utils::get_areas;
+#[cfg(any(target_os = "linux", windows))]
 use crate::mem::dolphin_memory::DolphinMemoryAccess;
 use crate::mem::game_memory::GameMemory;
 use crate::mem::game_version::GameVersion;
