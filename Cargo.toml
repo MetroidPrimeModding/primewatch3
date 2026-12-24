@@ -35,7 +35,7 @@ serde_json = "1.0"
 # gppu
 glam = { version = "0.34", features = ["serde"] }
 pollster = "1.0"
-wgpu = "30"
+wgpu = "31"
 winit = "0.30"
 
 [target.'cfg(any(target_os = "linux", windows))'.dependencies]
