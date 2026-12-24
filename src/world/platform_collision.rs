@@ -150,9 +150,10 @@ fn load_obb_tree(ctx: &Ctx, tree: &GameInstance) -> Option<CollisionMesh> {
 
 /// Local-space AABB of the vertex list (`(0, 0)` when empty).
 fn bounds(verts: &[Vec3]) -> (Vec3, Vec3) {
-  verts.iter().fold((Vec3::ZERO, Vec3::ZERO), |(mn, mx), &v| {
-    (mn.min(v), mx.max(v))
-  })
+  let first = verts.first().copied().unwrap_or(Vec3::ZERO);
+  verts
+    .iter()
+    .fold((first, first), |(mn, mx), &v| (mn.min(v), mx.max(v)))
 }
 
 /// `vec["count"]` clamped to [`COUNT_CAP`]; `None` if the count itself is
@@ -280,6 +281,13 @@ mod tests {
     let (mn, mx) = bounds(&[Vec3::new(-1.0, 2.0, 0.0), Vec3::new(3.0, -4.0, 5.0)]);
     assert_eq!(mn, Vec3::new(-1.0, -4.0, 0.0));
     assert_eq!(mx, Vec3::new(3.0, 2.0, 5.0));
+  }
+
+  #[test]
+  fn bounds_excludes_the_origin() {
+    let (mn, mx) = bounds(&[Vec3::new(2.0, -5.0, 3.0), Vec3::new(4.0, -1.0, 7.0)]);
+    assert_eq!(mn, Vec3::new(2.0, -5.0, 3.0));
+    assert_eq!(mx, Vec3::new(4.0, -1.0, 7.0));
   }
 
   #[test]
