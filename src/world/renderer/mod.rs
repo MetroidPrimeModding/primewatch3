@@ -64,12 +64,12 @@ fn read_vec3_member(ctx: &Ctx, parent: &GameInstance, name: &str) -> Option<Vec3
   read_as_vec3(ctx, &parent.get_member(ctx, name)?)
 }
 
-/// Positions within this distance (world units) are treated as "the same"
-/// when checking whether the live `player` pose and the `lastNonCollidingState`
-/// pose have diverged — independent reads carry their own float error.
 /// How far (world units) the shot-path line extends when it hits nothing.
 const SHOT_PATH_LENGTH: f32 = 60.0;
 
+/// Positions within this distance (world units) are treated as "the same"
+/// when checking whether the live `player` pose and the `lastNonCollidingState`
+/// pose have diverged — independent reads carry their own float error.
 const PLAYER_DIVERGENCE_EPSILON: f32 = 0.05;
 
 /// Consecutive frames the live and safe positions must differ before the live
@@ -150,7 +150,7 @@ pub struct WorldRenderer {
   pub cam_view: Mat4,
   pub cam_eye: Vec3,
   /// Pixel-space viewport `[x, y, width, height]` for [`camera::project`].
-  /// Aet in [`WorldRenderer::resize`] and again each [`WorldRenderer::update`].
+  /// Set in [`WorldRenderer::resize`] and again each [`WorldRenderer::update`].
   pub cam_viewport: [f32; 4],
   pub game_cam: GameCamera,
 
@@ -167,9 +167,9 @@ pub struct WorldRenderer {
   pub hovered_tri: Option<HoveredTri>,
   /// Whether the mouse-hover collision-triangle pick runs. Off by default — the
   /// brute-force per-frame ray cast scans every loaded area's master triangle
-  /// list. Toggled from the Tools menu.
+  /// list. Toggled from the Overlays menu.
   pub tri_picker_enabled: bool,
-  /// How the loading monitor shows resource paths. Set from the Tools menu.
+  /// How the loading monitor shows resource paths. Set from the Overlays menu.
   pub resource_name_display: ResourceNameDisplay,
 
   /// The morph-ball unmorph failsafe prediction, recomputed each
@@ -180,7 +180,7 @@ pub struct WorldRenderer {
 
   /// Whether the collision-reposition failsafe prediction runs. Off by default —
   /// it sweeps up to 416 AABox/sphere-vs-world overlap queries per frame.
-  /// Toggled from the Tools menu.
+  /// Toggled from the Overlays menu.
   pub reposition_failsafe_enabled: bool,
   /// `CGameCollision::FindNonIntersectingVector` predicted against the live
   /// static world — the candidate offsets it tries and the one it would pick.
@@ -213,14 +213,14 @@ pub struct WorldRenderer {
   player_diverged_frames: u32,
   pub player_look_vec: Vec3,
   /// Whether the recent-position trail is recorded and drawn. Toggled from the
-  /// Tools menu.
+  /// Overlays menu.
   pub position_trail_enabled: bool,
   /// Movement-state change markers on the trail.
   pub position_trail_icons: bool,
   pub position_trail_color: TrailColorMode,
   position_trail: trail::PositionTrail,
   scrubbing: bool,
-  /// Whether the predicted beam-shot line is drawn. Toggled from the Tools menu.
+  /// Whether the predicted beam-shot line is drawn. Toggled from the Overlays menu.
   pub shot_path_enabled: bool,
   shot_ray: Option<shot_path::ShotRay>,
   pub velocity_display: VelocityDisplay,

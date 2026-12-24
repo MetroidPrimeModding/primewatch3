@@ -12,8 +12,8 @@ use std::rc::Rc;
 // `.bs` schema names: parsed once at startup and never mutated again, but
 // cloned constantly afterward (every member lookup, every `GameInstance`
 // resolved). `Rc<str>` makes those clones a refcount bump instead of a fresh
-// heap allocation. Single-threaded (no `thread::spawn`/`rayon` in this crate),
-// so `Rc` rather than `Arc`.
+// heap allocation. The crate does spawn threads, but the schema never leaves
+// the main one, so `Rc` rather than `Arc`.
 type TypeName = Rc<str>;
 type MemberName = Rc<str>;
 type EnumName = Rc<str>;

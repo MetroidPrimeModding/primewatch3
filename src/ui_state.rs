@@ -22,7 +22,7 @@ use winit::window::Window;
 
 use crate::app::settings::Settings;
 
-/// Minimum gap between the background saves `AppWindow::render` performs.
+/// Minimum gap between the background saves `App::redraw` performs.
 /// Matches eframe's default auto-save cadence — cheap insurance against losing
 /// layout to a crash.
 pub const AUTOSAVE_INTERVAL: Duration = Duration::from_secs(30);

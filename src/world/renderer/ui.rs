@@ -168,7 +168,7 @@ impl WorldRenderer {
       }
     }
 
-    // Hovered collision triangle (mouse pick). Only shown while the Tools-menu
+    // Hovered collision triangle (mouse pick). Only shown while the Overlays-menu
     // toggle is on.
     if self.tri_picker_enabled {
       ui.separator();
@@ -396,7 +396,7 @@ pub(crate) fn render_view_menu_items(
       ui.separator();
     }
     ui.selectable_value(camera_mode, CameraMode::GameCam, "Game Cam");
-    ui.selectable_value(camera_mode, CameraMode::Detached, "Detatched");
+    ui.selectable_value(camera_mode, CameraMode::Detached, "Detached");
     if *camera_mode == CameraMode::Detached {
       ui.separator();
       ui.indent("camera-detached-controls", |ui| {
