@@ -121,10 +121,7 @@ impl WorldRenderer {
 #[cfg(test)]
 mod tests {
   use super::*;
-
-  fn approx(a: Vec3, b: Vec3) {
-    assert!((a - b).length() < 1e-3, "{a:?} != {b:?}");
-  }
+  use crate::test_support::approx;
 
   #[test]
   fn projectile_world_pos_identity_transforms_sum_offsets() {

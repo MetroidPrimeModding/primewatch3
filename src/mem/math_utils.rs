@@ -83,6 +83,7 @@ mod tests {
   use crate::mem::game_memory::GameMemory;
   use crate::mem::game_version::GameVersion;
   use crate::structs::prime_structs::{GameMember, GameStruct, GameStructs};
+  use crate::test_support::load_mem1;
 
   fn member_def(name: &str, type_name: &str, offset: i64) -> GameMember {
     GameMember {
@@ -241,18 +242,6 @@ mod tests {
     let ctx = Ctx::new(&structs, &mem, GameVersion::default());
     let inst = GameInstance::new(0x81F0_0000, "CTransform".to_string());
     assert_eq!(read_as_transform(&ctx, &inst), None);
-  }
-
-  fn load_mem1() -> Option<GameMemory> {
-    let path = std::env::var("PRIMEWATCH_MEM1_RAW")
-      .unwrap_or_else(|_| format!("{}/mem1.raw", env!("CARGO_MANIFEST_DIR")));
-    if !std::path::Path::new(&path).exists() {
-      eprintln!("skipping math_utils mem1.raw test: {path} not found");
-      return None;
-    }
-    let mut mem = GameMemory::new();
-    mem.load_from_file(&path).expect("read mem1.raw");
-    Some(mem)
   }
 
   #[test]

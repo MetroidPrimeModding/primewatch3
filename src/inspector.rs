@@ -448,6 +448,7 @@ mod tests {
   use crate::mem::game_memory::GameMemory;
   use crate::mem::game_version::GameVersion;
   use crate::structs::prime_structs::{GameEnum, GameMember, GameStruct, GameStructs};
+  use crate::test_support::load_defs;
   use bimap::BiBTreeMap;
   use std::collections::BTreeMap;
 
@@ -663,13 +664,7 @@ mod tests {
 
   #[test]
   fn vector_outside_the_snapshot_does_not_panic() {
-    let mut structs = GameStructs::new_empty();
-    structs
-      .load_from_dir(
-        concat!(env!("CARGO_MANIFEST_DIR"), "/prime_defs"),
-        GameVersion::default(),
-      )
-      .expect("load prime_defs");
+    let structs = load_defs();
     let mem = GameMemory::new();
     let ctx = Ctx::new(&structs, &mem, GameVersion::default());
     let vector = GameInstance::new(0x9900_0000, "rstl::vector<CAABB>".to_string());

@@ -341,10 +341,7 @@ impl WorldRenderer {
 #[cfg(test)]
 mod tests {
   use super::*;
-
-  fn approx(a: Vec3, b: Vec3) {
-    assert!((a - b).length() < 1e-3, "{a:?} != {b:?}");
-  }
+  use crate::test_support::approx;
 
   #[test]
   fn physics_actor_bbox_uses_collision_primitive_when_non_degenerate() {

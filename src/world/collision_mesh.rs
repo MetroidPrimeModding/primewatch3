@@ -473,9 +473,8 @@ pub fn collision_sphere_verts(center: Vec3, radius: f32) -> Vec<Vert> {
 mod tests {
   use super::*;
   use crate::mem::area_utils::get_areas;
-  use crate::mem::game_memory::GameMemory;
   use crate::mem::game_version::GameVersion;
-  use crate::structs::prime_structs::GameStructs;
+  use crate::test_support::{load_defs, load_mem1};
 
   fn single_triangle(mat: CMaterialList) -> CollisionMesh {
     CollisionMesh {
@@ -636,32 +635,6 @@ mod tests {
       CMaterialList::REDUNDANT_EDGE.0,
       CMaterialList::FLIPPED_TRI.0
     );
-  }
-
-  /// Real `.bs` schema from this crate's `prime_defs/` (same loader as
-  /// `area_utils.rs` tests).
-  fn load_defs() -> GameStructs {
-    let mut structs = GameStructs::new_empty();
-    structs
-      .load_from_dir(
-        concat!(env!("CARGO_MANIFEST_DIR"), "/prime_defs"),
-        GameVersion::default(),
-      )
-      .expect("load prime_defs");
-    structs
-  }
-
-  /// Skip-if-absent loader for the offline BE dump.
-  fn load_mem1() -> Option<GameMemory> {
-    let path = std::env::var("PRIMEWATCH_MEM1_RAW")
-      .unwrap_or_else(|_| format!("{}/mem1.raw", env!("CARGO_MANIFEST_DIR")));
-    if !std::path::Path::new(&path).exists() {
-      eprintln!("skipping collision_mesh mem1.raw test: {path} not found");
-      return None;
-    }
-    let mut mem = GameMemory::new();
-    mem.load_from_file(&path).expect("read mem1.raw");
-    Some(mem)
   }
 
   #[test]

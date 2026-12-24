@@ -398,6 +398,7 @@ fn player_eye_height(ctx: &Ctx, player: &GameInstance) -> Option<f32> {
 mod tests {
   use super::*;
   use crate::mem::game_version::GameVersion;
+  use crate::test_support::{load_defs, load_mem1};
   use crate::world::collision_mesh::CollisionMesh;
 
   /// Diagnostic (not an assertion): dump every input the failsafe prediction
@@ -406,26 +407,11 @@ mod tests {
   #[test]
   #[ignore = "diagnostic dump; run explicitly with --nocapture"]
   fn dump_failsafe_inputs_from_live() {
-    use crate::mem::game_memory::GameMemory;
     use crate::mem::globals::get_state_manager;
     use crate::mem::math_utils::{read_as_quat, read_as_transform, read_as_vec3};
-    use crate::structs::prime_structs::GameStructs;
 
-    let path = std::env::var("PRIMEWATCH_MEM1_RAW")
-      .unwrap_or_else(|_| format!("{}/mem1.raw", env!("CARGO_MANIFEST_DIR")));
-    if !std::path::Path::new(&path).exists() {
-      eprintln!("skipping: {path} not found");
-      return;
-    }
-    let mut mem = GameMemory::new();
-    mem.load_from_file(&path).expect("read mem1.raw");
-    let mut structs = GameStructs::new_empty();
-    structs
-      .load_from_dir(
-        concat!(env!("CARGO_MANIFEST_DIR"), "/prime_defs"),
-        GameVersion::default(),
-      )
-      .expect("load prime_defs");
+    let Some(mem) = load_mem1() else { return };
+    let structs = load_defs();
     let ctx = Ctx::new(&structs, &mem, GameVersion::default());
 
     let sm = get_state_manager(&ctx).expect("state manager");

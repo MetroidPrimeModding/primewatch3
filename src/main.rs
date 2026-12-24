@@ -6,6 +6,8 @@ mod inspector;
 mod mem;
 mod object_filter;
 mod structs;
+#[cfg(test)]
+mod test_support;
 mod toast;
 mod trace;
 mod ui_state;

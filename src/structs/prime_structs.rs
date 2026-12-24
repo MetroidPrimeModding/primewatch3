@@ -417,6 +417,7 @@ mod tests {
   use super::*;
   use crate::mem::game_memory::GameMemory;
   use crate::mem::game_version::GameVersion;
+  use crate::test_support::load_mem1;
 
   fn member(name: &str, type_name: &str, offset: i64) -> GameMember {
     GameMember {
@@ -527,20 +528,6 @@ mod tests {
     );
     // absent everywhere
     assert!(c.get_member_by_name(&structs, "missing").is_none());
-  }
-
-  /// Skip-if-absent loader for the offline BE dump — same contract as the
-  /// `game_memory.rs` tests.
-  fn load_mem1() -> Option<GameMemory> {
-    let path = std::env::var("PRIMEWATCH_MEM1_RAW")
-      .unwrap_or_else(|_| format!("{}/mem1.raw", env!("CARGO_MANIFEST_DIR")));
-    if !std::path::Path::new(&path).exists() {
-      eprintln!("skipping prime_structs mem1.raw tests: {path} not found");
-      return None;
-    }
-    let mut mem = GameMemory::new();
-    mem.load_from_file(&path).expect("read mem1.raw");
-    Some(mem)
   }
 
   #[test]

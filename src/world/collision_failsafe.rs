@@ -683,6 +683,7 @@ pub fn predict_reposition_from_live<'a>(
 mod tests {
   use super::*;
   use crate::mem::game_version::GameVersion;
+  use crate::test_support::{load_defs, load_mem1};
 
   fn tri(a: [f32; 3], b: [f32; 3], c: [f32; 3]) -> [Vec3; 3] {
     [
@@ -951,24 +952,8 @@ mod tests {
   #[test]
   #[ignore = "diagnostic dump; run explicitly with --nocapture"]
   fn dump_reposition_inputs_from_live() {
-    use crate::mem::game_memory::GameMemory;
-    use crate::structs::prime_structs::GameStructs;
-
-    let path = std::env::var("PRIMEWATCH_MEM1_RAW")
-      .unwrap_or_else(|_| format!("{}/mem1.raw", env!("CARGO_MANIFEST_DIR")));
-    if !std::path::Path::new(&path).exists() {
-      eprintln!("skipping: {path} not found");
-      return;
-    }
-    let mut mem = GameMemory::new();
-    mem.load_from_file(&path).expect("read mem1.raw");
-    let mut structs = GameStructs::new_empty();
-    structs
-      .load_from_dir(
-        concat!(env!("CARGO_MANIFEST_DIR"), "/prime_defs"),
-        GameVersion::default(),
-      )
-      .expect("load prime_defs");
+    let Some(mem) = load_mem1() else { return };
+    let structs = load_defs();
     let ctx = Ctx::new(&structs, &mem, GameVersion::default());
 
     let player = get_state_manager(&ctx)
@@ -1013,7 +998,6 @@ mod tests {
   fn dump_reposition_prediction_from_live() {
     use crate::mem::area_utils::get_areas;
     use crate::mem::game_memory::GameMemory;
-    use crate::structs::prime_structs::GameStructs;
     use crate::world::collision_mesh::load_mesh;
 
     let path = std::env::var("PRIMEWATCH_MEM1_RAW")
@@ -1024,13 +1008,7 @@ mod tests {
     }
     let mut mem = GameMemory::new();
     mem.load_from_file(&path).expect("read dump");
-    let mut structs = GameStructs::new_empty();
-    structs
-      .load_from_dir(
-        concat!(env!("CARGO_MANIFEST_DIR"), "/prime_defs"),
-        GameVersion::default(),
-      )
-      .expect("load prime_defs");
+    let structs = load_defs();
     let ctx = Ctx::new(&structs, &mem, GameVersion::default());
 
     let meshes: Vec<CollisionMesh> = get_areas(&ctx)

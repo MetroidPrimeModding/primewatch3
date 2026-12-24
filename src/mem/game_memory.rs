@@ -152,25 +152,12 @@ impl GameMemory {
 #[cfg(test)]
 mod tests {
   use super::*;
+  use crate::test_support::load_mem1;
 
   /// `GameMemory::new()` already heap-allocates its ~24 MiB buffer, so this is
   /// just an alias kept for the test call sites.
   fn blank() -> GameMemory {
     GameMemory::new()
-  }
-
-  /// Skip-if-absent loader for the offline BE dump. Honours `PRIMEWATCH_MEM1_RAW`,
-  /// else looks next to the crate at `./mem1.raw`.
-  fn load_mem1() -> Option<GameMemory> {
-    let path = std::env::var("PRIMEWATCH_MEM1_RAW")
-      .unwrap_or_else(|_| format!("{}/mem1.raw", env!("CARGO_MANIFEST_DIR")));
-    if !std::path::Path::new(&path).exists() {
-      eprintln!("skipping game_memory mem1.raw tests: {path} not found");
-      return None;
-    }
-    let mut mem = blank();
-    mem.load_from_file(&path).expect("read mem1.raw");
-    Some(mem)
   }
 
   #[test]
