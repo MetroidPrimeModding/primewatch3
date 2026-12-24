@@ -5,6 +5,13 @@ on:
     branches: [ main ]
     tags:
       - 'v[0-9]+.*'
+  pull_request:
+
+# A newer push to a pull request cancels its previous run. Every other run gets a group of its own,
+# so runs on main and tags are never cancelled.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
   CARGO_TERM_COLOR: always
@@ -36,6 +43,42 @@ jobs:
         name: release-notes
         path: release-notes.md
         if-no-files-found: error
+
+  lint:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+    - uses: actions/checkout@v7
+      with:
+        submodules: recursive
+
+    - name: Install Linux build deps
+      run: |
+        sudo apt-get update
+        sudo apt-get install -y \
+          libgtk-3-dev \
+          libudev-dev \
+          libwayland-dev \
+          libxkbcommon-dev \
+          libx11-dev \
+          libxrandr-dev \
+          libxi-dev \
+          libxcursor-dev
+
+    - uses: dtolnay/rust-toolchain@stable
+      with:
+        components: rustfmt, clippy
+
+    - uses: Swatinem/rust-cache@v2
+
+    # The bstruct submodule has its own formatting and warnings, so it's left out of both.
+    - name: Check formatting
+      run: cargo fmt -p primewatch3 -p memstream -p dolphin-capture --check
+
+    # memstream is left out until its existing warnings are fixed.
+    - name: Clippy
+      run: cargo clippy -p primewatch3 -p dolphin-capture --all-targets --no-deps -- -D warnings
 
   build:
     needs: check
@@ -84,7 +127,7 @@ jobs:
       run: cargo build --release
 
     - name: Test
-      run: cargo test --release
+      run: cargo test --release --workspace
 
     # Windows: pwsh + Compress-Archive. Not `tar` under bash — Git-for-Windows bash may
     # shadow System32's bsdtar with GNU tar, which cannot write a real zip and would
