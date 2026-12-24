@@ -13,7 +13,7 @@ impl WorldRenderer {
   /// highlighted plus `!render_all_actors` skips the actor.
   pub(super) fn draw_actor(&mut self, ctx: &Ctx, entity: &GameInstance, is_highlighted: bool) {
     let model_addr = entity.get_member(ctx, "modelData").map_or(0, |m| m.address);
-    if model_addr == 0 && !is_highlighted && !self.actor_render_config.render_all_actors {
+    if model_addr == 0 && !is_highlighted && !self.settings.actors.render_all_actors {
       return;
     }
 

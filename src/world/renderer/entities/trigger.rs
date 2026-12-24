@@ -85,7 +85,7 @@ impl WorldRenderer {
 
 #[cfg(test)]
 mod tests {
-  use super::super::super::TriggerRenderConfig;
+  use super::super::super::types::TriggerRenderConfig;
   use super::*;
 
   #[test]

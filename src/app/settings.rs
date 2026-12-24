@@ -42,7 +42,7 @@ impl Default for Settings {
 impl App {
   pub(super) fn settings(&self, window: &AppWindow) -> Settings {
     Settings {
-      world: window.world.settings(),
+      world: window.world.user_settings(),
       frame_limit: window.frame_limit,
       show_raw_data_view: self.show_raw_data_view,
       show_patterned_window: self.show_patterned_window,

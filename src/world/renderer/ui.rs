@@ -12,8 +12,8 @@ use crate::world::collision_failsafe::RepositionOutcome;
 use super::WorldRenderer;
 use super::entities::walk_member;
 use super::types::{
-  ActorRenderConfig, CameraMode, CullType, OrbitPlayerCameraOrigin, PlayerClipConfig, ShadowConfig,
-  TriggerRenderConfig,
+  ActorRenderConfig, CameraMode, CullType, OrbitPlayerCameraOrigin, TriggerRenderConfig,
+  WorldSettings,
 };
 
 const LOADING_NAME_MAX_WIDTH: f32 = 300.0;
@@ -113,7 +113,7 @@ impl WorldRenderer {
       });
 
     // Resource load queue.
-    let loading = if self.resource_name_display == ResourceNameDisplay::Disabled {
+    let loading = if self.settings.resource_name_display == ResourceNameDisplay::Disabled {
       Vec::new()
     } else {
       get_all_loading_datas(ctx)
@@ -137,7 +137,7 @@ impl WorldRenderer {
                   .get_member(ctx, "id")
                   .and_then(|m| m.read_u32(ctx))
                   .unwrap_or(0);
-                let path = match self.resource_name_display {
+                let path = match self.settings.resource_name_display {
                   ResourceNameDisplay::Disabled | ResourceNameDisplay::Hash => None,
                   ResourceNameDisplay::Path => self.resource_names.get(id),
                 };
@@ -170,7 +170,7 @@ impl WorldRenderer {
 
     // Hovered collision triangle (mouse pick). Only shown while the Overlays-menu
     // toggle is on.
-    if self.tri_picker_enabled {
+    if self.settings.tri_picker_enabled {
       ui.separator();
       match &self.hovered_tri {
         Some(h) => {
@@ -267,33 +267,18 @@ impl WorldRenderer {
   /// Contents of the View menu: Camera / Culling / Lighting & Shadow submenus.
   /// Free functions underneath so the bodies stay testable without a `wgpu::Device`.
   pub fn render_view_menu(&mut self, ui: &mut egui::Ui) {
-    render_view_menu_items(
-      ui,
-      &mut self.culling,
-      &mut self.player_clip_config,
-      &mut self.light_azimuth,
-      &mut self.light_elevation,
-      &mut self.shadow_config,
-      &mut self.camera_mode,
-      &mut self.orbit_player_camera_origin,
-      &mut self.manual_camera_speed,
-      &mut self.show_exact_camera_controls,
-    );
+    render_view_menu_items(ui, &mut self.settings);
   }
 
   /// The Triggers / Actors submenus of the Overlays menu.
   pub fn render_world_object_menus(&mut self, ui: &mut egui::Ui) {
-    render_world_object_menu_items(
-      ui,
-      &mut self.trigger_render_config,
-      &mut self.actor_render_config,
-    );
+    render_world_object_menu_items(ui, &mut self.settings.triggers, &mut self.settings.actors);
   }
 
   pub fn render_camera_controls(&mut self, ui: &mut egui::Ui) {
     render_camera_controls_ui(
       ui,
-      &mut self.cam_line_length,
+      &mut self.settings.cam_line_length,
       &mut self.manual_camera_pos,
       &mut self.yaw,
       &mut self.pitch,
@@ -301,19 +286,20 @@ impl WorldRenderer {
   }
 }
 
-#[allow(clippy::too_many_arguments)]
-pub(crate) fn render_view_menu_items(
-  ui: &mut egui::Ui,
-  culling: &mut CullType,
-  player_clip: &mut PlayerClipConfig,
-  light_azimuth: &mut f32,
-  light_elevation: &mut f32,
-  shadow: &mut ShadowConfig,
-  camera_mode: &mut CameraMode,
-  orbit: &mut OrbitPlayerCameraOrigin,
-  manual_camera_speed: &mut f32,
-  show_exact_camera_controls: &mut bool,
-) {
+pub(crate) fn render_view_menu_items(ui: &mut egui::Ui, settings: &mut WorldSettings) {
+  let WorldSettings {
+    culling,
+    player_clip,
+    light_azimuth,
+    light_elevation,
+    shadow,
+    camera_mode,
+    orbit_player_camera_origin: orbit,
+    manual_camera_speed,
+    show_exact_camera_controls,
+    ..
+  } = settings;
+
   // Culling. The labels name what stays visible, the values what gets culled:
   // "Show Front" selects `Back`, "Show Back" selects `Front`.
   ui.menu_button("Culling", |ui| {
@@ -535,52 +521,20 @@ mod tests {
 
   #[test]
   fn render_menus_type_check_and_does_not_panic() {
-    let mut culling = CullType::Back;
-    let mut player_clip = PlayerClipConfig::default();
-    let mut light_azimuth = 1.1_f32;
-    let mut light_elevation = 1.3_f32;
-    // Default has `independent_angle: true`, exercising the shadow angle sliders below too.
-    let mut shadow = ShadowConfig::default();
-    let mut camera_mode = CameraMode::FollowPlayer;
-    let mut orbit = OrbitPlayerCameraOrigin::Center;
-    let mut speed = 1.0_f32;
-    let mut show_controls = false;
-    let mut triggers = TriggerRenderConfig::default();
-    let mut actors = ActorRenderConfig::default();
+    // Default has the shadow's `independent_angle` on, exercising its angle sliders too.
+    let mut settings = WorldSettings::default();
     // FollowPlayer path (orbit sub-group visible).
     egui::__run_test_ui(|ui| {
-      render_view_menu_items(
-        ui,
-        &mut culling,
-        &mut player_clip,
-        &mut light_azimuth,
-        &mut light_elevation,
-        &mut shadow,
-        &mut camera_mode,
-        &mut orbit,
-        &mut speed,
-        &mut show_controls,
-      );
-      render_world_object_menu_items(ui, &mut triggers, &mut actors);
+      render_view_menu_items(ui, &mut settings);
+      render_world_object_menu_items(ui, &mut settings.triggers, &mut settings.actors);
     });
     // Detached path (speed slider + controls toggle visible) + clip/shadow disabled.
-    camera_mode = CameraMode::Detached;
-    player_clip.enabled = false;
-    shadow.enabled = false;
+    settings.camera_mode = CameraMode::Detached;
+    settings.player_clip.enabled = false;
+    settings.shadow.enabled = false;
     egui::__run_test_ui(|ui| {
-      render_view_menu_items(
-        ui,
-        &mut culling,
-        &mut player_clip,
-        &mut light_azimuth,
-        &mut light_elevation,
-        &mut shadow,
-        &mut camera_mode,
-        &mut orbit,
-        &mut speed,
-        &mut show_controls,
-      );
-      render_world_object_menu_items(ui, &mut triggers, &mut actors);
+      render_view_menu_items(ui, &mut settings);
+      render_world_object_menu_items(ui, &mut settings.triggers, &mut settings.actors);
     });
   }
 

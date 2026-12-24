@@ -80,7 +80,7 @@ impl WorldRenderer {
     let forward = Vec2::new(forward3.x, forward3.y);
     let v = ghost.velocity * VELOCITY_SCALE;
 
-    match self.velocity_display {
+    match self.settings.velocity_display {
       VelocityDisplay::Off => {}
       VelocityDisplay::Line => {
         let z = if ghost.is_morphed { 0.7 } else { 2.7 / 2.0 };

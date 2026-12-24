@@ -504,19 +504,22 @@ impl AppWindow {
               ui.menu_button("Overlays", |ui| {
                 self.world.render_world_object_menus(ui);
                 ui.checkbox(
-                  &mut self.world.tri_picker_enabled,
+                  &mut self.world.settings.tri_picker_enabled,
                   "Collision triangle picker",
                 );
                 ui.checkbox(
-                  &mut self.world.reposition_failsafe_enabled,
+                  &mut self.world.settings.reposition_failsafe_enabled,
                   "Collision reposition failsafe",
                 );
                 ui.separator();
                 ui.menu_button("Position trail (30s)", |ui| {
-                  ui.checkbox(&mut self.world.position_trail_enabled, "Enabled");
-                  ui.checkbox(&mut self.world.position_trail_icons, "State change icons");
+                  ui.checkbox(&mut self.world.settings.position_trail_enabled, "Enabled");
+                  ui.checkbox(
+                    &mut self.world.settings.position_trail_icons,
+                    "State change icons",
+                  );
                   ui.separator();
-                  let color = &mut self.world.position_trail_color;
+                  let color = &mut self.world.settings.position_trail_color;
                   ui.radio_value(color, TrailColorMode::Speed, "Color by speed");
                   ui.radio_value(
                     color,
@@ -528,7 +531,7 @@ impl AppWindow {
                   icons::legend(ui);
                 });
                 ui.menu_button("Velocity vector", |ui| {
-                  let display = &mut self.world.velocity_display;
+                  let display = &mut self.world.settings.velocity_display;
                   ui.radio_value(display, VelocityDisplay::Off, "Off");
                   ui.radio_value(display, VelocityDisplay::Line, "Line");
                   ui.radio_value(
@@ -537,9 +540,9 @@ impl AppWindow {
                     "Player-relative components",
                   );
                 });
-                ui.checkbox(&mut self.world.shot_path_enabled, "Beam shot path");
+                ui.checkbox(&mut self.world.settings.shot_path_enabled, "Beam shot path");
                 ui.menu_button("Loading status", |ui| {
-                  let display = &mut self.world.resource_name_display;
+                  let display = &mut self.world.settings.resource_name_display;
                   ui.radio_value(display, ResourceNameDisplay::Disabled, "Disabled");
                   ui.radio_value(display, ResourceNameDisplay::Hash, "Hash");
                   ui.radio_value(display, ResourceNameDisplay::Path, "Path");
@@ -554,11 +557,11 @@ impl AppWindow {
                 ui.checkbox(&mut fs.scripts.show_window, "Scripting");
                 ui.add_enabled(
                   has_timeline,
-                  egui::Checkbox::new(&mut self.world.timeline.show, "Camera Timeline"),
+                  egui::Checkbox::new(&mut self.world.settings.show_timeline, "Camera Timeline"),
                 )
                 .on_disabled_hover_text("Only available while playing back a finished recording");
                 ui.checkbox(
-                  &mut self.world.show_exact_camera_controls,
+                  &mut self.world.settings.show_exact_camera_controls,
                   "Camera Controls",
                 );
               });
@@ -597,14 +600,14 @@ impl AppWindow {
         });
 
       // "Camera Controls" window
-      if self.world.show_exact_camera_controls {
+      if self.world.settings.show_exact_camera_controls {
         let mut open = true;
         egui::Window::new("Camera Controls")
           .resizable(false)
           .open(&mut open)
           .show(egui_ctx, |ui| self.world.render_camera_controls(ui));
         if !open {
-          self.world.show_exact_camera_controls = false;
+          self.world.settings.show_exact_camera_controls = false;
         }
       }
     }
@@ -848,7 +851,7 @@ impl AppWindow {
 
     if let Some(playback) = fs.playback.as_mut() {
       let world = &mut self.world;
-      let mut show_timeline = world.timeline.show;
+      let mut show_timeline = world.settings.show_timeline;
       if playback.seek_bar(
         egui_ctx,
         fs.reader.is_some(),
@@ -857,7 +860,7 @@ impl AppWindow {
       ) {
         results.menu_actions.push(MenuAction::GoLive);
       }
-      self.world.timeline.show = show_timeline;
+      self.world.settings.show_timeline = show_timeline;
     } else if let Some((_, recorded)) = fs.reader.as_ref().and_then(LiveReader::recording)
       && let Some(frame) = live_bar(egui_ctx, recorded)
     {

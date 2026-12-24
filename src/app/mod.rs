@@ -453,7 +453,7 @@ impl App {
       let wants_kb = window.egui_ctx.egui_wants_keyboard_input();
       let plan = input.plan(
         wants_kb,
-        window.world.camera_mode,
+        window.world.settings.camera_mode,
         window.world_view_input,
         dt,
       );

@@ -9,7 +9,7 @@ use glam::{Mat4, Vec3};
 /// `elevation` is measured from the horizontal plane (`0` = level with the
 /// horizon, `FRAC_PI_2` = straight up); `azimuth` rotates around Z and is
 /// irrelevant at `elevation == +/-FRAC_PI_2`. Shared by the scene light
-/// (`WorldRenderer::light_azimuth` / `light_elevation`) and the shadow's own,
+/// (`WorldSettings::light_azimuth` / `light_elevation`) and the shadow's own,
 /// optionally independent, direction (`ShadowConfig::azimuth` / `elevation`)
 /// so "straight down" is exactly representable (`elevation = FRAC_PI_2` gives
 /// exactly `Vec3::Z`, no floating-point drift from a stored vector).

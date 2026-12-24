@@ -35,7 +35,7 @@ use crate::gl::{WORLD_COLOR_FORMAT, WORLD_DEPTH_FORMAT, shapes};
 use crate::mem::game_object_utils::{TUniqueID, get_object_by_entity_id};
 use crate::mem::globals::{get_game_state, get_state_manager};
 use crate::mem::math_utils::{read_as_quat, read_transform_member, read_vec3_member};
-use crate::mem::resource_names::{ResourceNameDisplay, ResourceNames};
+use crate::mem::resource_names::ResourceNames;
 use crate::structs::prime_structs::GameInstance;
 use crate::world::ball_camera_failsafe::{FailsafePrediction, predict_failsafe_from_live};
 use crate::world::bvh::Aabb;
@@ -48,9 +48,8 @@ use crate::world::ray_trace::{self, Ray, raycast_mesh};
 
 pub use camera::quat_from_euler;
 pub use types::{
-  ActorRenderConfig, CameraMode, CullType, GameCamera, HoveredTri, IconOverlay,
-  OrbitPlayerCameraOrigin, PlayerClipConfig, PlayerGhost, ShadowConfig, TextOverlay,
-  TrailColorMode, TriggerRenderConfig, VelocityDisplay, WorldInput, WorldSettings,
+  CameraMode, CullType, GameCamera, HoveredTri, IconOverlay, PlayerGhost, TextOverlay,
+  TrailColorMode, VelocityDisplay, WorldInput, WorldSettings,
 };
 
 mod timeline;
@@ -99,6 +98,10 @@ struct ObbGpuHull {
 }
 
 pub struct WorldRenderer {
+  /// The values in use now, including any the timeline has put in place of the
+  /// user's. [`WorldRenderer::user_settings`] gives the ones to save.
+  pub settings: WorldSettings,
+
   // --- camera params ---
   pub aspect: f32,
   pub fov: f32,
@@ -109,35 +112,14 @@ pub struct WorldRenderer {
   pub distance: f32,
   pub up: Vec3,
   pub manual_camera_pos: Vec3,
-  /// Scene light azimuth (radians, rotation around Z). See
-  /// [`shadow::dir_from_azimuth_elevation`].
-  pub light_azimuth: f32,
-  /// Scene light elevation (radians from the horizon; `FRAC_PI_2` = straight
-  /// up). See [`shadow::dir_from_azimuth_elevation`].
-  pub light_elevation: f32,
-  pub cam_line_length: f32,
-  pub culling: CullType,
-  pub camera_mode: CameraMode,
-  /// `camera_mode` as of the end of the last [`WorldRenderer::update`] call.
-  /// Compared against `camera_mode` at the top of the next `update` to detect
+  /// `settings.camera_mode` as of the end of the last [`WorldRenderer::update`] call.
+  /// Compared against the current mode at the top of the next `update` to detect
   /// a menu-driven mode switch and preserve the camera's eye position across
   /// it -- see [`camera::preserve_eye_on_mode_switch`].
   prev_camera_mode: CameraMode,
   pub timeline: timeline_ui::TimelineState,
   /// Last good `CGameState::mPlayTime` read.
   pub igt: Option<f64>,
-  pub orbit_player_camera_origin: OrbitPlayerCameraOrigin,
-  pub trigger_render_config: TriggerRenderConfig,
-  pub actor_render_config: ActorRenderConfig,
-  pub player_clip_config: PlayerClipConfig,
-  pub shadow_config: ShadowConfig,
-  /// The detached-camera move-speed multiplier, driven by the "Speed" slider in
-  /// the Camera menu.
-  pub manual_camera_speed: f32,
-  /// This is really app-shell state; it is parked on `WorldRenderer`
-  /// for now so the menu bar and the Camera Controls window can share it
-  /// without new app plumbing.
-  pub show_exact_camera_controls: bool,
 
   // --- cached per-frame camera state ---
   pub cam_projection: Mat4,
@@ -159,12 +141,6 @@ pub struct WorldRenderer {
   /// pointer ray (`WorldInput::hover_pos`). Recomputed at the end of every
   /// [`WorldRenderer::update`]; drawn as a highlight overlay by [`gpu`].
   pub hovered_tri: Option<HoveredTri>,
-  /// Whether the mouse-hover collision-triangle pick runs. Off by default — the
-  /// brute-force per-frame ray cast scans every loaded area's master triangle
-  /// list. Toggled from the Overlays menu.
-  pub tri_picker_enabled: bool,
-  /// How the loading monitor shows resource paths. Set from the Overlays menu.
-  pub resource_name_display: ResourceNameDisplay,
 
   /// The morph-ball unmorph failsafe prediction, recomputed each
   /// [`WorldRenderer::update`] (`None` until a collision mesh + `CBallCamera`
@@ -172,17 +148,13 @@ pub struct WorldRenderer {
   /// text by the WorldStatus window.
   pub morphball_failsafe: Option<FailsafePrediction>,
 
-  /// Whether the collision-reposition failsafe prediction runs. Off by default —
-  /// it sweeps up to 416 AABox/sphere-vs-world overlap queries per frame.
-  /// Toggled from the Overlays menu.
-  pub reposition_failsafe_enabled: bool,
   /// `CGameCollision::FindNonIntersectingVector` predicted against the live
   /// static world — the candidate offsets it tries and the one it would pick.
-  /// `Some` only while `reposition_failsafe_enabled` and a collision mesh exists.
+  /// `Some` only while `settings.reposition_failsafe_enabled` and a collision mesh exists.
   pub reposition_failsafe: Option<RepositionPrediction>,
   /// Same sweep, forced against the morph-ball sphere — "if you morphed right
   /// here, would the ball be clipped and get repositioned?". `Some` only while
-  /// `reposition_failsafe_enabled`, a collision mesh exists, and the player is
+  /// `settings.reposition_failsafe_enabled`, a collision mesh exists, and the player is
   /// currently unmorphed (morphed → identical to `reposition_failsafe`).
   pub reposition_failsafe_morph: Option<RepositionPrediction>,
 
@@ -206,18 +178,9 @@ pub struct WorldRenderer {
   /// alongside the safe one.
   player_diverged_frames: u32,
   pub player_look_vec: Vec3,
-  /// Whether the recent-position trail is recorded and drawn. Toggled from the
-  /// Overlays menu.
-  pub position_trail_enabled: bool,
-  /// Movement-state change markers on the trail.
-  pub position_trail_icons: bool,
-  pub position_trail_color: TrailColorMode,
   position_trail: trail::PositionTrail,
   scrubbing: bool,
-  /// Whether the predicted beam-shot line is drawn. Toggled from the Overlays menu.
-  pub shot_path_enabled: bool,
   shot_ray: Option<shot_path::ShotRay>,
-  pub velocity_display: VelocityDisplay,
 
   // --- GPU state ---
   size: (u32, u32),
@@ -267,6 +230,7 @@ impl WorldRenderer {
     let pipelines = WorldPipelines::new(device, WORLD_COLOR_FORMAT, WORLD_DEPTH_FORMAT);
     let settings = WorldSettings::default();
     Self {
+      settings,
       aspect: 0.0,
       fov: 45.0f32.to_radians(),
       z_near: 0.1,
@@ -276,21 +240,9 @@ impl WorldRenderer {
       distance: 10.0,
       up: Vec3::new(0.0, 0.0, 1.0),
       manual_camera_pos: Vec3::ZERO,
-      light_azimuth: settings.light_azimuth,
-      light_elevation: settings.light_elevation,
-      cam_line_length: settings.cam_line_length,
-      culling: settings.culling,
-      camera_mode: settings.camera_mode,
       prev_camera_mode: settings.camera_mode,
-      timeline: timeline_ui::TimelineState::new(settings.show_timeline),
+      timeline: timeline_ui::TimelineState::default(),
       igt: None,
-      orbit_player_camera_origin: settings.orbit_player_camera_origin,
-      trigger_render_config: settings.triggers,
-      actor_render_config: settings.actors,
-      player_clip_config: settings.player_clip,
-      shadow_config: settings.shadow,
-      manual_camera_speed: settings.manual_camera_speed,
-      show_exact_camera_controls: settings.show_exact_camera_controls,
       cam_projection: Mat4::IDENTITY,
       cam_view: Mat4::IDENTITY,
       cam_eye: Vec3::ZERO,
@@ -300,10 +252,7 @@ impl WorldRenderer {
       icon_overlays: Vec::new(),
       player_movement_state: None,
       hovered_tri: None,
-      tri_picker_enabled: settings.tri_picker_enabled,
-      resource_name_display: settings.resource_name_display,
       morphball_failsafe: None,
-      reposition_failsafe_enabled: settings.reposition_failsafe_enabled,
       reposition_failsafe: None,
       reposition_failsafe_morph: None,
       player: PlayerGhost::default(),
@@ -312,14 +261,9 @@ impl WorldRenderer {
       last_non_colliding: PlayerGhost::default(),
       player_diverged_frames: 0,
       player_look_vec: Vec3::ZERO,
-      position_trail_enabled: settings.position_trail_enabled,
-      position_trail_icons: settings.position_trail_icons,
-      position_trail_color: settings.position_trail_color,
       position_trail: trail::PositionTrail::default(),
       scrubbing: false,
-      shot_path_enabled: settings.shot_path_enabled,
       shot_ray: None,
-      velocity_display: settings.velocity_display,
       size,
       color,
       depth,
@@ -344,61 +288,17 @@ impl WorldRenderer {
     }
   }
 
-  pub fn settings(&self) -> WorldSettings {
-    // What the user chose, not what the timeline currently has in their place.
-    let view = self.own_view_settings();
-    WorldSettings {
-      culling: view.culling,
-      player_clip: PlayerClipConfig {
-        enabled: view.hide_in_front,
-        ..self.player_clip_config
-      },
-      light_azimuth: self.light_azimuth,
-      light_elevation: self.light_elevation,
-      shadow: self.shadow_config,
-      camera_mode: self.camera_mode,
-      orbit_player_camera_origin: self.orbit_player_camera_origin,
-      manual_camera_speed: self.manual_camera_speed,
-      show_exact_camera_controls: self.show_exact_camera_controls,
-      show_timeline: self.timeline.show,
-      cam_line_length: self.cam_line_length,
-      triggers: view.triggers,
-      actors: view.actors,
-      tri_picker_enabled: self.tri_picker_enabled,
-      reposition_failsafe_enabled: self.reposition_failsafe_enabled,
-      position_trail_enabled: self.position_trail_enabled,
-      position_trail_icons: self.position_trail_icons,
-      position_trail_color: self.position_trail_color,
-      shot_path_enabled: self.shot_path_enabled,
-      velocity_display: self.velocity_display,
-      resource_name_display: self.resource_name_display,
-    }
+  /// What the user chose, not what the timeline currently has in its place.
+  pub fn user_settings(&self) -> WorldSettings {
+    let mut settings = self.settings;
+    self.timeline.restore_replaced(&mut settings);
+    settings
   }
 
-  pub fn apply_settings(&mut self, s: &WorldSettings) {
-    self.culling = s.culling;
-    self.player_clip_config = s.player_clip;
-    self.light_azimuth = s.light_azimuth;
-    self.light_elevation = s.light_elevation;
-    self.shadow_config = s.shadow;
-    self.camera_mode = s.camera_mode;
+  pub fn apply_settings(&mut self, settings: &WorldSettings) {
+    self.settings = *settings;
     // Not a menu-driven switch: don't let `update` treat it as one.
-    self.prev_camera_mode = s.camera_mode;
-    self.orbit_player_camera_origin = s.orbit_player_camera_origin;
-    self.manual_camera_speed = s.manual_camera_speed;
-    self.show_exact_camera_controls = s.show_exact_camera_controls;
-    self.timeline.show = s.show_timeline;
-    self.cam_line_length = s.cam_line_length;
-    self.trigger_render_config = s.triggers;
-    self.actor_render_config = s.actors;
-    self.tri_picker_enabled = s.tri_picker_enabled;
-    self.reposition_failsafe_enabled = s.reposition_failsafe_enabled;
-    self.position_trail_enabled = s.position_trail_enabled;
-    self.position_trail_icons = s.position_trail_icons;
-    self.position_trail_color = s.position_trail_color;
-    self.shot_path_enabled = s.shot_path_enabled;
-    self.velocity_display = s.velocity_display;
-    self.resource_name_display = s.resource_name_display;
+    self.prev_camera_mode = settings.camera_mode;
   }
 
   /// Recreate the colour + depth targets if `size` changed. Returns `true` when
@@ -477,7 +377,7 @@ impl WorldRenderer {
     let fwd = quat_from_euler(Vec3::new(0.0, self.pitch, self.yaw)) * Vec3::new(1.0, 0.0, 0.0);
     let rgt = quat_from_euler(Vec3::new(0.0, 0.0, self.yaw)) * Vec3::new(0.0, 1.0, 0.0);
     let up_axis = Vec3::new(0.0, 0.0, 1.0);
-    let speed = self.manual_camera_speed * 0.2;
+    let speed = self.settings.manual_camera_speed * 0.2;
     self.manual_camera_pos += fwd * (forward * speed);
     self.manual_camera_pos += rgt * (right * speed);
     self.manual_camera_pos += up_axis * (up * speed);
@@ -496,11 +396,11 @@ impl WorldRenderer {
     self.clear_text_overlays();
     self.update_areas(ctx);
 
-    if self.camera_mode != self.prev_camera_mode {
+    if self.settings.camera_mode != self.prev_camera_mode {
       camera::preserve_eye_on_mode_switch(
         self.prev_camera_mode,
-        self.camera_mode,
-        self.orbit_player_camera_origin,
+        self.settings.camera_mode,
+        self.settings.orbit_player_camera_origin,
         self.player.is_morphed,
         self.last_known_non_colliding_pos,
         self.cam_eye,
@@ -509,7 +409,7 @@ impl WorldRenderer {
         &mut self.yaw,
         &mut self.manual_camera_pos,
       );
-      self.prev_camera_mode = self.camera_mode;
+      self.prev_camera_mode = self.settings.camera_mode;
     }
 
     self.pitch += input.cam_pitch;
@@ -593,7 +493,7 @@ impl WorldRenderer {
     {
       self.igt = Some(igt);
     }
-    if self.position_trail_enabled {
+    if self.settings.position_trail_enabled {
       if let (Some(igt), Some(state)) = (self.igt, self.player_movement_state) {
         let position = self.player.position;
         if self.scrubbing {
@@ -649,7 +549,7 @@ impl WorldRenderer {
     }
 
     self.shot_ray = None;
-    if self.shot_path_enabled
+    if self.settings.shot_path_enabled
       && shot_path::supported(ctx.version)
       && !self.player.is_morphed
       && let Some(sm) = sm.as_ref()
@@ -682,8 +582,8 @@ impl WorldRenderer {
 
     // --- camera setup ---
     let params = camera::CameraParams {
-      camera_mode: self.camera_mode,
-      orbit: self.orbit_player_camera_origin,
+      camera_mode: self.settings.camera_mode,
+      orbit: self.settings.orbit_player_camera_origin,
       fov: self.fov,
       aspect: self.aspect,
       z_near: self.z_near,
@@ -710,7 +610,7 @@ impl WorldRenderer {
     ];
 
     // --- hovered collision triangle (mouse pick) ---
-    self.hovered_tri = if self.tri_picker_enabled {
+    self.hovered_tri = if self.settings.tri_picker_enabled {
       self.pick_hovered_tri(input.hover_pos)
     } else {
       None
@@ -722,7 +622,7 @@ impl WorldRenderer {
         }
       }
     }
-    if self.position_trail_enabled && self.position_trail_icons {
+    if self.settings.position_trail_enabled && self.settings.position_trail_icons {
       for (pos, icon) in self.position_trail.transitions() {
         if let Some(screen_pos) = self.screenspace_pos(pos) {
           self.icon_overlays.push(IconOverlay { screen_pos, icon });
@@ -731,10 +631,12 @@ impl WorldRenderer {
     }
     self.morphball_failsafe = self.predict_morphball_failsafe(ctx);
     self.reposition_failsafe = self
+      .settings
       .reposition_failsafe_enabled
       .then(|| self.predict_reposition_failsafe(ctx, RepositionPrimSource::Live))
       .flatten();
-    self.reposition_failsafe_morph = (self.reposition_failsafe_enabled && !self.player.is_morphed)
+    self.reposition_failsafe_morph = (self.settings.reposition_failsafe_enabled
+      && !self.player.is_morphed)
       .then(|| self.predict_reposition_failsafe(ctx, RepositionPrimSource::MorphBall))
       .flatten();
 
@@ -746,14 +648,14 @@ impl WorldRenderer {
 
     // In GameCam mode the view *is* the game camera, so the frustum lines sit exactly on
     // the screen edge and flicker in and out. Skip them in that mode.
-    if self.camera_mode != CameraMode::GameCam {
+    if self.settings.camera_mode != CameraMode::GameCam {
       self.render_buff.set_transform(Mat4::IDENTITY);
       self
         .render_buff
         .add_lines(&shapes::generate_camera_line_segments(
           self.game_cam.perspective,
           camera::game_cam_view(self.game_cam.transform).inverse(),
-          self.cam_line_length,
+          self.settings.cam_line_length,
         ));
     }
 
@@ -798,9 +700,12 @@ impl WorldRenderer {
       self.render_buff.set_color([1.0, 1.0, 1.0, 1.0]);
     }
 
-    if self.position_trail_enabled {
+    if self.settings.position_trail_enabled {
       self.render_buff.set_transform(Mat4::IDENTITY);
-      for (a, b, color) in self.position_trail.segments(self.position_trail_color) {
+      for (a, b, color) in self
+        .position_trail
+        .segments(self.settings.position_trail_color)
+      {
         self.render_buff.set_color(color);
         self.render_buff.add_line(a, b);
       }
@@ -912,7 +817,7 @@ impl WorldRenderer {
 
     // Follow the Culling menu: "Show Front" hides back faces from the pick too,
     // "Show Back" hides front faces, "Show All" is two-sided.
-    let cull = match self.culling {
+    let cull = match self.settings.culling {
       CullType::Back => ray_trace::TriCull::FrontOnly,
       CullType::Front => ray_trace::TriCull::BackOnly,
       CullType::None => ray_trace::TriCull::None,
