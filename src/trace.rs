@@ -16,7 +16,7 @@ use crate::mem::dolphin_memory::DolphinMemoryAccess;
 use crate::mem::game_memory::GameMemory;
 use crate::mem::game_version::GameVersion;
 use crate::mem::globals::{get_state_manager, get_tweak_player};
-use crate::mem::math_utils::{read_as_vec3, read_transform_member, read_vec3_member};
+use crate::mem::math_utils::{read_transform_member, read_vec3_member};
 use crate::structs::prime_structs::{GameInstance, GameStructs};
 #[cfg(target_os = "linux")]
 use dolphin_capture::linux::WatchpointDriver;
@@ -242,10 +242,10 @@ fn trace(opts: &Options) -> Result<(), String> {
 
 /// Touch bounds relative to the player origin (unmorphed), matching the script.
 fn touch_offsets(ctx: &Ctx, player: &GameInstance) -> Option<(glam::Vec3, glam::Vec3)> {
-  let off = read_as_vec3(ctx, &player.get_member(ctx, "primitiveOffset")?)?;
+  let off = read_vec3_member(ctx, player, "primitiveOffset")?;
   let bb = player.get_member(ctx, "baseBoundingBox")?;
-  let lo = read_as_vec3(ctx, &bb.get_member(ctx, "min")?)?;
-  let hi = read_as_vec3(ctx, &bb.get_member(ctx, "max")?)?;
+  let lo = read_vec3_member(ctx, &bb, "min")?;
+  let hi = read_vec3_member(ctx, &bb, "max")?;
   Some((lo + off, hi + off))
 }
 

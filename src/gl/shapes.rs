@@ -477,7 +477,7 @@ mod tests {
   }
 
   #[test]
-  fn cube_lines_has_24_verts_all_with_the_verbatim_normal() {
+  fn cube_lines_has_24_verts_all_with_the_same_normal() {
     let verts = generate_cube_lines(Vec3::ZERO, Vec3::ONE, Vec4::ONE);
     assert_eq!(verts.len(), 24);
     for v in &verts {

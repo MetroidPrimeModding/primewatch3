@@ -46,7 +46,7 @@ use glam::Vec3;
 use crate::ctx::Ctx;
 use crate::mem::game_object_utils::get_object_by_entity_id;
 use crate::mem::globals::{get_state_manager, get_tweak_player};
-use crate::mem::math_utils::{read_as_vec3, read_transform_member, read_vec3_member};
+use crate::mem::math_utils::{read_transform_member, read_vec3_member};
 use crate::structs::prime_structs::GameInstance;
 use crate::world::collision_mesh::{CMaterialList, CollisionMesh};
 use crate::world::ray_trace::{MaterialFilter, Ray, raycast_world};
@@ -268,7 +268,7 @@ pub fn predict_failsafe_from_live<'a>(
   let cam_origin = read_transform_member(ctx, &ball_cam, "transform")?
     .w_axis
     .truncate();
-  let look_pos = read_as_vec3(ctx, &ball_cam.get_member(ctx, "lookPos")?)?;
+  let look_pos = read_vec3_member(ctx, &ball_cam, "lookPos")?;
 
   let player = sm.get_member(ctx, "player")?;
   let player_xf = read_transform_member(ctx, &player, "transform")?;
