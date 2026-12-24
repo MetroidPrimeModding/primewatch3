@@ -64,6 +64,6 @@ Memory-access code that needs a live process must be manually verified by the us
   downstream — change it carefully.
 - Add or edit a `.bs` file rather than hardcoding struct offsets in Rust. Give members the decomp
   field they read (`f32 speed = mSpeed`, `bool flag = mFlags:3:1`) rather than a literal offset, so
-  they resolve per game revision; literal offsets are only right for GM8E01_00 (see
-  `doc/multi-version.md`). `cargo test layout` checks both kinds against the decomp.
+  they resolve per game revision; literal offsets are only right for GM8E01_00.
+  `cargo test layout` checks both kinds against the decomp.
 - Prefer `Rc<str>` / `Rc<GameStruct>` over cloning `String` / struct maps on hot paths.

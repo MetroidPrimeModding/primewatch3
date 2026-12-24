@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Regenerates prime_defs/layouts/ and prime_defs/symbols/ with prime-decomp's
-# scripts/export_types.py and scripts/export_data_symbols.py. See doc/multi-version.md.
+# scripts/export_types.py and scripts/export_data_symbols.py.
 #
 # Usage: tools/gen_decomp_data.sh [VERSION...]    (default: all GameCube revisions)
 #
