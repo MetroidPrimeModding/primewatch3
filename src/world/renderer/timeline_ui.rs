@@ -560,7 +560,7 @@ impl TimelineState {
     let primary = egui::PointerButton::Primary;
     let pressed_at = ui.input(|i| i.pointer.press_origin());
     if response.drag_started_by(primary) {
-      self.dragging = pressed_at.and_then(&hit);
+      self.dragging = pressed_at.and_then(hit);
       if self.dragging.is_some() {
         self.selection = self.dragging;
       }

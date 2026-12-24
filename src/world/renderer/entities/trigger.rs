@@ -2,13 +2,13 @@ use glam::Vec4;
 
 use crate::ctx::Ctx;
 use crate::gl::shapes;
-use crate::mem::math_utils::read_as_transform;
+use crate::mem::math_utils::read_transform_member;
 use crate::structs::prime_structs::GameInstance;
 
 use super::super::WorldRenderer;
 use super::read_vec3_at;
 
-/// The `triggerRenderFlags` assembly in `renderEntities` — `detect_projectiles`
+/// Trigger render flags from the menu config; `detect_projectiles`
 /// fans out to all seven projectile bits.
 pub(crate) fn trigger_render_flags(c: &super::super::types::TriggerRenderConfig) -> u32 {
   let mut f = 0u32;
@@ -51,7 +51,7 @@ pub(crate) fn trigger_render_flags(c: &super::super::types::TriggerRenderConfig)
   f
 }
 
-/// The `drawTrigger` colour ladder: default white, water tint, highlight red —
+/// Trigger colour ladder: default white, water tint, highlight red —
 /// highlight always wins.
 pub(crate) fn trigger_color(is_water: bool, is_highlighted: bool) -> Vec4 {
   let mut color = Vec4::new(1.0, 1.0, 1.0, 0.5);
@@ -65,7 +65,6 @@ pub(crate) fn trigger_color(is_water: bool, is_highlighted: bool) -> Vec4 {
 }
 
 impl WorldRenderer {
-  /// `WorldRenderer::drawTrigger`.
   pub(super) fn draw_trigger(&mut self, ctx: &Ctx, entity: &GameInstance, is_highlighted: bool) {
     let Some(min) = read_vec3_at(ctx, entity, &["bounds", "min"]) else {
       return;
@@ -73,10 +72,7 @@ impl WorldRenderer {
     let Some(max) = read_vec3_at(ctx, entity, &["bounds", "max"]) else {
       return;
     };
-    let Some(transform) = entity
-      .get_member(ctx, "transform")
-      .and_then(|m| read_as_transform(ctx, &m))
-    else {
+    let Some(transform) = read_transform_member(ctx, entity, "transform") else {
       return;
     };
     let color = trigger_color(entity.extends_class(ctx, "CScriptWater"), is_highlighted);

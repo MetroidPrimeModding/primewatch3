@@ -41,6 +41,7 @@ mod tests {
   use crate::mem::game_version::GameVersion;
   use crate::mem::symbols::SymbolTable;
   use crate::structs::prime_structs::GameStructs;
+  use crate::test_support::load_mem1;
   use std::rc::Rc;
 
   /// No `.bs` structs, just `version`'s symbols.
@@ -88,14 +89,7 @@ mod tests {
 
   #[test]
   fn pointer_roots_deref_live_dump_when_present() {
-    let path = std::env::var("PRIMEWATCH_MEM1_RAW")
-      .unwrap_or_else(|_| format!("{}/mem1.raw", env!("CARGO_MANIFEST_DIR")));
-    if !std::path::Path::new(&path).exists() {
-      eprintln!("skipping globals mem1.raw test: {path} not found");
-      return;
-    }
-    let mut mem = GameMemory::new();
-    mem.load_from_file(&path).expect("read mem1.raw");
+    let Some(mem) = load_mem1() else { return };
     let version = GameVersion::detect(&mem).expect("mem1.raw is a Prime dump");
     let structs = symbols_only(version);
     let ctx = Ctx::new(&structs, &mem, version);

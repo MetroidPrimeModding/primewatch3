@@ -2,7 +2,7 @@ use glam::{Mat4, Vec3, Vec4};
 
 use crate::ctx::Ctx;
 use crate::gl::shapes;
-use crate::mem::math_utils::read_as_transform;
+use crate::mem::math_utils::read_transform_member;
 use crate::structs::prime_structs::GameInstance;
 use crate::world::collision_mesh::{CMaterialList, collision_box_verts, collision_sphere_verts};
 use crate::world::platform_collision::{load_obb_group_meshes, obb_group_container_addr};
@@ -38,7 +38,7 @@ enum PrimShape {
   Obb,
 }
 
-/// The `drawPhysicsActor` bounding-box fallback chain: `collisionPrimitive`
+/// Physics-actor bounding-box fallback chain: `collisionPrimitive`
 /// aabb (`pos`-offset) -> `baseBoundingBox` (`pos`-offset) -> `renderBounds`
 /// (**no** `pos` offset).
 pub(crate) fn physics_actor_bbox(
@@ -78,12 +78,6 @@ impl WorldRenderer {
     entity: &GameInstance,
     is_highlighted: bool,
   ) {
-    // let has_solid = entity
-    //   .get_member(ctx, "collisionPrimitive")
-    //   .and_then(|p| p.get_member(ctx, "material"))
-    //   .and_then(|m| m.read_u64(ctx))
-    //   .is_some_and(|mask| CMaterialList(mask).contains(CMaterialList::SOLID));
-
     let actor_is_solid = entity
       .get_member(ctx, "material")
       .and_then(|m| m.read_u64(ctx))
@@ -93,10 +87,7 @@ impl WorldRenderer {
       return;
     }
 
-    let Some(transform) = entity
-      .get_member(ctx, "transform")
-      .and_then(|m| read_as_transform(ctx, &m))
-    else {
+    let Some(transform) = read_transform_member(ctx, entity, "transform") else {
       return;
     };
     let pos = transform.w_axis.truncate();
@@ -147,10 +138,7 @@ impl WorldRenderer {
       }
     }
 
-    let Some(transform) = entity
-      .get_member(ctx, "transform")
-      .and_then(|m| read_as_transform(ctx, &m))
-    else {
+    let Some(transform) = read_transform_member(ctx, entity, "transform") else {
       return;
     };
     let base = transform.w_axis.truncate()
@@ -284,17 +272,13 @@ impl WorldRenderer {
     }
   }
 
-  /// `WorldRenderer::drawPhysicsActor`.
   pub(super) fn draw_physics_actor(
     &mut self,
     ctx: &Ctx,
     entity: &GameInstance,
     is_highlighted: bool,
   ) {
-    let Some(transform) = entity
-      .get_member(ctx, "transform")
-      .and_then(|m| read_as_transform(ctx, &m))
-    else {
+    let Some(transform) = read_transform_member(ctx, entity, "transform") else {
       return;
     };
     let pos = transform.w_axis.truncate();
@@ -348,10 +332,7 @@ impl WorldRenderer {
 #[cfg(test)]
 mod tests {
   use super::*;
-
-  fn approx(a: Vec3, b: Vec3) {
-    assert!((a - b).length() < 1e-3, "{a:?} != {b:?}");
-  }
+  use crate::test_support::approx;
 
   #[test]
   fn physics_actor_bbox_uses_collision_primitive_when_non_degenerate() {

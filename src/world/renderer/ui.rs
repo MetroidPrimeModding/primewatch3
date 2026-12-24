@@ -168,7 +168,7 @@ impl WorldRenderer {
       }
     }
 
-    // Hovered collision triangle (mouse pick). Only shown while the Tools-menu
+    // Hovered collision triangle (mouse pick). Only shown while the Overlays-menu
     // toggle is on.
     if self.tri_picker_enabled {
       ui.separator();
@@ -179,7 +179,6 @@ impl WorldRenderer {
           for (i, v) in h.verts.iter().enumerate() {
             if exact {
               ui.label(format!("  p{i} ({:.8}, {:.8}, {:.8})", v.x, v.y, v.z));
-              // ui.label(format!("  p{i} ({:x}, {:.x}, {:.x})", v.x.to_bits(), v.y.to_bits(), v.z.to_bits()));
             } else {
               ui.label(format!("  p{i} ({:.3}, {:.3}, {:.3})", v.x, v.y, v.z));
             }
@@ -315,8 +314,8 @@ pub(crate) fn render_view_menu_items(
   manual_camera_speed: &mut f32,
   show_exact_camera_controls: &mut bool,
 ) {
-  // Culling. Labels and value mapping are verbatim: "Show Front" selects `BACK`,
-  // "Show Back" selects `FRONT`.
+  // Culling. The labels name what stays visible, the values what gets culled:
+  // "Show Front" selects `Back`, "Show Back" selects `Front`.
   ui.menu_button("Culling", |ui| {
     ui.selectable_value(culling, CullType::Back, "Show Front");
     ui.selectable_value(culling, CullType::Front, "Show Back");
@@ -397,7 +396,7 @@ pub(crate) fn render_view_menu_items(
       ui.separator();
     }
     ui.selectable_value(camera_mode, CameraMode::GameCam, "Game Cam");
-    ui.selectable_value(camera_mode, CameraMode::Detached, "Detatched");
+    ui.selectable_value(camera_mode, CameraMode::Detached, "Detached");
     if *camera_mode == CameraMode::Detached {
       ui.separator();
       ui.indent("camera-detached-controls", |ui| {
@@ -447,7 +446,7 @@ pub(crate) fn render_world_object_menu_items(
     ui.checkbox(&mut triggers.docks, "Docks");
   });
 
-  // Actors. `renderCollisionActors` is deliberately not exposed.
+  // Actors. Collision-actor rendering is deliberately not exposed.
   ui.menu_button("Actors", |ui| {
     ui.checkbox(&mut actors.render_projectiles, "Render projectiles");
     ui.checkbox(&mut actors.render_ai, "Render AI");
@@ -605,32 +604,5 @@ mod tests {
     egui::__run_test_ui(|ui| {
       render_camera_controls_ui(ui, &mut cll, &mut pos, &mut yaw, &mut pitch);
     });
-  }
-
-  #[test]
-  fn culling_menu_label_value_skew_is_preserved() {
-    // "Show Front" -> BACK, "Show Back" -> FRONT.
-    let mut culling = CullType::None;
-    egui::__run_test_ui(|ui| {
-      ui.selectable_value(&mut culling, CullType::Back, "Show Front");
-    });
-    // The mapping under test is the (label, variant) pairing above; assert the
-    // pairing a reviewer cares about rather than simulating a click.
-    let front_variant = CullType::Back;
-    let back_variant = CullType::Front;
-    assert_ne!(front_variant, back_variant);
-    assert_eq!(front_variant, CullType::Back);
-  }
-
-  #[test]
-  fn camera_controls_yaw_pitch_deg_rad_roundtrip() {
-    // yaw_deg = to_degrees % 360.
-    let yaw = std::f32::consts::PI * 3.0; // 540 deg
-    let yaw_deg = yaw.to_degrees() % 360.0;
-    assert!((yaw_deg - 180.0).abs() < 1e-3);
-    let neg = -std::f32::consts::PI * 3.0;
-    assert!((neg.to_degrees() % 360.0 + 180.0).abs() < 1e-3);
-    // write-back path: deg -> rad.
-    assert!((90.0_f32.to_radians() - std::f32::consts::FRAC_PI_2).abs() < 1e-6);
   }
 }

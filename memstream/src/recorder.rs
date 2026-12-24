@@ -87,6 +87,7 @@ impl<W: Write> Recorder<W> {
     let mut kinds = vec![PageKind::Normal; cfg.mem_size / ps];
     let mut partials: Vec<Partial> = Vec::new();
     for r in &excluded {
+      #[allow(clippy::needless_range_loop)] // `page` is also stored and used for bounds
       for page in r.start / ps..r.end.div_ceil(ps) {
         let (p0, p1) = (page * ps, (page + 1) * ps);
         let (a, b) = (r.start.max(p0), r.end.min(p1));

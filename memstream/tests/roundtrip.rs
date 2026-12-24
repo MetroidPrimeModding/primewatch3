@@ -184,7 +184,7 @@ fn excluding_a_noisy_region_shrinks_the_stream() {
   let plain = record(Config::new(MEM), &src).len();
   let mut cfg = Config::new(MEM);
   // synth's particle region (last 8 KiB) changes every frame
-  cfg.exclude = vec![MEM - 8 * 1024..MEM];
+  cfg.exclude = std::iter::once(MEM - 8 * 1024..MEM).collect();
   assert!(record(cfg, &src).len() < plain);
 }
 

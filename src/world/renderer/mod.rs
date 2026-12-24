@@ -5,16 +5,14 @@
 //! the `mesh_by_mrea` collision-mesh cache + GPU upload, and the area-AABB /
 //! camera-frustum line overlays.
 //!
-//! Deviations from the C++ are called out at each site; the load-bearing ones:
+//! Load-bearing behaviours, explained at each site:
 //! - Camera reads keep the last good value on a `None` (mid-load) rather than
 //!   zeroing — a zeroed transform would snap the camera to the origin every load.
-//! - `fov` is passed to `perspective` unconverted, exactly as the C++ passes it
-//!   to `glm::perspective` (see [`camera::compute_camera`]).
-//! - `glm::decompose` -> `cam_eye = cam_view.inverse().w_axis` (only `cam_eye`
-//!   is consumed).
+//! - The game's `fov` is passed to `perspective` unconverted (see
+//!   [`camera::compute_camera`]).
 //!
 //! Split across submodules: [`types`] (plain data/config), [`camera`] (pure
-//! camera math), [`entities`] (`renderEntities` + the per-class `draw*`
+//! camera math), [`entities`] (dispatch + the per-class `draw_*`
 //! functions), [`gpu`] (offscreen targets, the collision-mesh cache, the render
 //! pass), and [`ui`] (the egui status windows / menu bar / camera controls).
 
@@ -36,7 +34,7 @@ use crate::gl::shader::WorldPipelines;
 use crate::gl::{WORLD_COLOR_FORMAT, WORLD_DEPTH_FORMAT, shapes};
 use crate::mem::game_object_utils::{TUniqueID, get_object_by_entity_id};
 use crate::mem::globals::{get_game_state, get_state_manager};
-use crate::mem::math_utils::{read_as_quat, read_as_transform, read_as_vec3};
+use crate::mem::math_utils::{read_as_quat, read_transform_member, read_vec3_member};
 use crate::mem::resource_names::{ResourceNameDisplay, ResourceNames};
 use crate::structs::prime_structs::GameInstance;
 use crate::world::ball_camera_failsafe::{FailsafePrediction, predict_failsafe_from_live};
@@ -60,16 +58,12 @@ mod timeline_settings;
 mod timeline_ui;
 mod types;
 
-fn read_vec3_member(ctx: &Ctx, parent: &GameInstance, name: &str) -> Option<Vec3> {
-  read_as_vec3(ctx, &parent.get_member(ctx, name)?)
-}
+/// How far (world units) the shot-path line extends when it hits nothing.
+const SHOT_PATH_LENGTH: f32 = 60.0;
 
 /// Positions within this distance (world units) are treated as "the same"
 /// when checking whether the live `player` pose and the `lastNonCollidingState`
 /// pose have diverged — independent reads carry their own float error.
-/// How far (world units) the shot-path line extends when it hits nothing.
-const SHOT_PATH_LENGTH: f32 = 60.0;
-
 const PLAYER_DIVERGENCE_EPSILON: f32 = 0.05;
 
 /// Consecutive frames the live and safe positions must differ before the live
@@ -150,7 +144,7 @@ pub struct WorldRenderer {
   pub cam_view: Mat4,
   pub cam_eye: Vec3,
   /// Pixel-space viewport `[x, y, width, height]` for [`camera::project`].
-  /// Aet in [`WorldRenderer::resize`] and again each [`WorldRenderer::update`].
+  /// Set in [`WorldRenderer::resize`] and again each [`WorldRenderer::update`].
   pub cam_viewport: [f32; 4],
   pub game_cam: GameCamera,
 
@@ -167,9 +161,9 @@ pub struct WorldRenderer {
   pub hovered_tri: Option<HoveredTri>,
   /// Whether the mouse-hover collision-triangle pick runs. Off by default — the
   /// brute-force per-frame ray cast scans every loaded area's master triangle
-  /// list. Toggled from the Tools menu.
+  /// list. Toggled from the Overlays menu.
   pub tri_picker_enabled: bool,
-  /// How the loading monitor shows resource paths. Set from the Tools menu.
+  /// How the loading monitor shows resource paths. Set from the Overlays menu.
   pub resource_name_display: ResourceNameDisplay,
 
   /// The morph-ball unmorph failsafe prediction, recomputed each
@@ -180,7 +174,7 @@ pub struct WorldRenderer {
 
   /// Whether the collision-reposition failsafe prediction runs. Off by default —
   /// it sweeps up to 416 AABox/sphere-vs-world overlap queries per frame.
-  /// Toggled from the Tools menu.
+  /// Toggled from the Overlays menu.
   pub reposition_failsafe_enabled: bool,
   /// `CGameCollision::FindNonIntersectingVector` predicted against the live
   /// static world — the candidate offsets it tries and the one it would pick.
@@ -213,14 +207,14 @@ pub struct WorldRenderer {
   player_diverged_frames: u32,
   pub player_look_vec: Vec3,
   /// Whether the recent-position trail is recorded and drawn. Toggled from the
-  /// Tools menu.
+  /// Overlays menu.
   pub position_trail_enabled: bool,
   /// Movement-state change markers on the trail.
   pub position_trail_icons: bool,
   pub position_trail_color: TrailColorMode,
   position_trail: trail::PositionTrail,
   scrubbing: bool,
-  /// Whether the predicted beam-shot line is drawn. Toggled from the Tools menu.
+  /// Whether the predicted beam-shot line is drawn. Toggled from the Overlays menu.
   pub shot_path_enabled: bool,
   shot_ray: Option<shot_path::ShotRay>,
   pub velocity_display: VelocityDisplay,
@@ -330,7 +324,6 @@ impl WorldRenderer {
       color,
       depth,
       pipelines,
-      // mirrors `WorldRenderer::init`.
       render_buff: crate::gl::immediate::ImmediateModeBuffer::new(),
       translucent_render_buff: crate::gl::immediate::ImmediateModeBuffer::new(),
       player_render_buff: crate::gl::immediate::ImmediateModeBuffer::new(),
@@ -440,8 +433,8 @@ impl WorldRenderer {
     &self.color
   }
 
-  /// The Shift+`1..5` branch of `PrimeWatch::processInput`: snapshot the live
-  /// player into ghost slot `i` and enable it. Out-of-range `i` is a no-op.
+  /// Shift+`1..5`: snapshot the live player into ghost slot `i` and enable it.
+  /// Out-of-range `i` is a no-op.
   pub fn record_player_ghost(&mut self, i: usize) {
     let player = self.player;
     if let Some(ghost) = self.player_ghosts.get_mut(i) {
@@ -468,19 +461,18 @@ impl WorldRenderer {
     self.position_trail.clear();
   }
 
-  /// The Ctrl+`1..5` branch of `PrimeWatch::processInput`: disable ghost slot `i`.
+  /// Ctrl+`1..5`: disable ghost slot `i`.
   pub fn clear_player_ghost(&mut self, i: usize) {
     if let Some(ghost) = self.player_ghosts.get_mut(i) {
       ghost.enabled = false;
     }
   }
 
-  /// The `CameraMode::DETATCHED` WASD/QE block of `PrimeWatch::processInput`,
-  /// extended to a first-person fly-cam: `forward` follows the full look
-  /// direction (pitch included, so looking up/down and moving forward climbs
-  /// or dives), while `right`/`up` stay yaw-only/world-vertical so strafing
-  /// and Q/E don't tilt with the pitch. `forward` / `right` / `up` are the net
-  /// key (or wheel/pan) contributions (e.g. `forward = W - S`).
+  /// Detached-camera movement as a first-person fly-cam: `forward` follows the
+  /// full look direction (pitch included, so looking up/down and moving forward
+  /// climbs or dives), while `right`/`up` stay yaw-only/world-vertical so strafing
+  /// and Q/E don't tilt with the pitch. `forward` / `right` / `up` are the net key
+  /// (or wheel/pan) contributions (e.g. `forward = W - S`).
   pub fn move_detached_camera(&mut self, forward: f32, right: f32, up: f32) {
     let fwd = quat_from_euler(Vec3::new(0.0, self.pitch, self.yaw)) * Vec3::new(1.0, 0.0, 0.0);
     let rgt = quat_from_euler(Vec3::new(0.0, 0.0, self.yaw)) * Vec3::new(0.0, 1.0, 0.0);
@@ -491,10 +483,8 @@ impl WorldRenderer {
     self.manual_camera_pos += up_axis * (up * speed);
   }
 
-  /// `WorldRenderer::update` + the camera-setup block + the CPU-side ghost-cube
-  /// / camera-line accumulation + `drawPlayer` / `renderEntities` — those C++
-  /// `render()` calls happen here at the end of `update` since this port keeps
-  /// all CPU accumulation in `update`.
+  /// Per-frame CPU work: refresh state from memory, set up the camera, and
+  /// accumulate the world geometry for [`WorldRenderer::render`].
   pub fn update(
     &mut self,
     ctx: &Ctx,
@@ -534,10 +524,7 @@ impl WorldRenderer {
     // --- player reads (keep last good value on a `None`) ---
     let sm = get_state_manager(ctx);
     if let Some(player) = sm.as_ref().and_then(|sm| sm.get_member(ctx, "player")) {
-      if let Some(tf) = player
-        .get_member(ctx, "transform")
-        .and_then(|m| read_as_transform(ctx, &m))
-      {
+      if let Some(tf) = read_transform_member(ctx, &player, "transform") {
         self.player.position = tf.w_axis.truncate();
       }
       if let Some(v) = read_vec3_member(ctx, &player, "velocity") {
@@ -629,10 +616,7 @@ impl WorldRenderer {
       && let Some(mut camera) = get_object_by_entity_id(ctx, cam_id)
     {
       camera.type_name = "CGameCamera".into();
-      if let Some(m) = camera
-        .get_member(ctx, "transform")
-        .and_then(|m| read_as_transform(ctx, &m))
-      {
+      if let Some(m) = read_transform_member(ctx, &camera, "transform") {
         self.game_cam.transform = m;
       }
       if let Some(v) = camera.get_member(ctx, "fov").and_then(|m| m.read_f32(ctx)) {
@@ -675,7 +659,7 @@ impl WorldRenderer {
           .get_member(ctx, "player")?
           .get_member(ctx, "gun")
           .filter(|g| g.address != 0)?;
-        let xf = |name: &str| read_as_transform(ctx, &gun.get_member(ctx, name)?);
+        let xf = |name: &str| read_transform_member(ctx, &gun, name);
         Some(shot_path::ShotInputs {
           gun_world: xf("gunWorldXf")?,
           beam_local: xf("beamLocalXf")?,
@@ -733,17 +717,14 @@ impl WorldRenderer {
     };
     if let Some(verts) = self.hovered_tri.as_ref().map(|h| h.verts) {
       for (i, v) in verts.iter().enumerate() {
-        if let Some(s) = camera::project(*v, self.cam_view, self.cam_projection, self.cam_viewport)
-        {
-          self.add_text_overlay(Vec2::new(s.x, self.cam_viewport[3] - s.y), format!("p{i}"));
+        if let Some(s) = self.screenspace_pos(*v) {
+          self.add_text_overlay(s, format!("p{i}"));
         }
       }
     }
     if self.position_trail_enabled && self.position_trail_icons {
       for (pos, icon) in self.position_trail.transitions() {
-        if let Some(s) = camera::project(pos, self.cam_view, self.cam_projection, self.cam_viewport)
-        {
-          let screen_pos = Vec2::new(s.x, self.cam_viewport[3] - s.y);
+        if let Some(screen_pos) = self.screenspace_pos(pos) {
           self.icon_overlays.push(IconOverlay { screen_pos, icon });
         }
       }
@@ -964,6 +945,13 @@ impl WorldRenderer {
       });
     }
     best
+  }
+
+  /// A world-space point in overlay pixels (top-left origin), or `None` if it's
+  /// behind the camera.
+  fn screenspace_pos(&self, pos: Vec3) -> Option<Vec2> {
+    let s = camera::project(pos, self.cam_view, self.cam_projection, self.cam_viewport)?;
+    Some(Vec2::new(s.x, self.cam_viewport[3] - s.y))
   }
 
   /// Predict `CBallCamera::CheckFailsafeFromMorphBallState` against the live

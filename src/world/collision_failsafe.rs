@@ -74,8 +74,7 @@ use glam::Vec3;
 
 use crate::ctx::Ctx;
 use crate::mem::globals::get_state_manager;
-use crate::mem::math_utils::{read_as_transform, read_as_vec3};
-use crate::structs::prime_structs::GameInstance;
+use crate::mem::math_utils::{read_transform_member, read_vec3_member};
 use crate::world::bvh::Aabb;
 use crate::world::collision_mesh::{CMaterialList, CollisionMesh};
 use crate::world::ray_trace::{MaterialFilter, Ray, raycast_world};
@@ -583,10 +582,6 @@ pub fn predict_reposition<'a>(
 
 // --- live reader --------------------------------------------------------------
 
-fn read_vec3_member(ctx: &Ctx, parent: &GameInstance, name: &str) -> Option<Vec3> {
-  read_as_vec3(ctx, &parent.get_member(ctx, name)?)
-}
-
 /// `EPlayerMorphBallState::Morphed`.
 const MORPH_STATE_MORPHED: u32 = 1;
 /// `CPlayer.cpp:1836` expands the collision box by this on every side before the
@@ -607,7 +602,7 @@ pub fn predict_reposition_from_live<'a>(
 ) -> Option<RepositionPrediction> {
   let player = get_state_manager(ctx)?.get_member(ctx, "player")?;
 
-  let player_pos = read_as_transform(ctx, &player.get_member(ctx, "transform")?)?
+  let player_pos = read_transform_member(ctx, &player, "transform")?
     .w_axis
     .truncate();
   let prim_offset = read_vec3_member(ctx, &player, "primitiveOffset").unwrap_or(Vec3::ZERO);
@@ -683,6 +678,8 @@ pub fn predict_reposition_from_live<'a>(
 mod tests {
   use super::*;
   use crate::mem::game_version::GameVersion;
+  use crate::mem::math_utils::read_as_transform;
+  use crate::test_support::{load_defs, load_mem1};
 
   fn tri(a: [f32; 3], b: [f32; 3], c: [f32; 3]) -> [Vec3; 3] {
     [
@@ -951,24 +948,8 @@ mod tests {
   #[test]
   #[ignore = "diagnostic dump; run explicitly with --nocapture"]
   fn dump_reposition_inputs_from_live() {
-    use crate::mem::game_memory::GameMemory;
-    use crate::structs::prime_structs::GameStructs;
-
-    let path = std::env::var("PRIMEWATCH_MEM1_RAW")
-      .unwrap_or_else(|_| format!("{}/mem1.raw", env!("CARGO_MANIFEST_DIR")));
-    if !std::path::Path::new(&path).exists() {
-      eprintln!("skipping: {path} not found");
-      return;
-    }
-    let mut mem = GameMemory::new();
-    mem.load_from_file(&path).expect("read mem1.raw");
-    let mut structs = GameStructs::new_empty();
-    structs
-      .load_from_dir(
-        concat!(env!("CARGO_MANIFEST_DIR"), "/prime_defs"),
-        GameVersion::default(),
-      )
-      .expect("load prime_defs");
+    let Some(mem) = load_mem1() else { return };
+    let structs = load_defs();
     let ctx = Ctx::new(&structs, &mem, GameVersion::default());
 
     let player = get_state_manager(&ctx)
@@ -1013,7 +994,6 @@ mod tests {
   fn dump_reposition_prediction_from_live() {
     use crate::mem::area_utils::get_areas;
     use crate::mem::game_memory::GameMemory;
-    use crate::structs::prime_structs::GameStructs;
     use crate::world::collision_mesh::load_mesh;
 
     let path = std::env::var("PRIMEWATCH_MEM1_RAW")
@@ -1024,13 +1004,7 @@ mod tests {
     }
     let mut mem = GameMemory::new();
     mem.load_from_file(&path).expect("read dump");
-    let mut structs = GameStructs::new_empty();
-    structs
-      .load_from_dir(
-        concat!(env!("CARGO_MANIFEST_DIR"), "/prime_defs"),
-        GameVersion::default(),
-      )
-      .expect("load prime_defs");
+    let structs = load_defs();
     let ctx = Ctx::new(&structs, &mem, GameVersion::default());
 
     let meshes: Vec<CollisionMesh> = get_areas(&ctx)

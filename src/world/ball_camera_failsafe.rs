@@ -46,14 +46,10 @@ use glam::Vec3;
 use crate::ctx::Ctx;
 use crate::mem::game_object_utils::get_object_by_entity_id;
 use crate::mem::globals::{get_state_manager, get_tweak_player};
-use crate::mem::math_utils::{read_as_transform, read_as_vec3};
+use crate::mem::math_utils::{read_transform_member, read_vec3_member};
 use crate::structs::prime_structs::GameInstance;
 use crate::world::collision_mesh::{CMaterialList, CollisionMesh};
 use crate::world::ray_trace::{MaterialFilter, Ray, raycast_world};
-
-fn read_vec3_member(ctx: &Ctx, parent: &GameInstance, name: &str) -> Option<Vec3> {
-  read_as_vec3(ctx, &parent.get_member(ctx, name)?)
-}
 
 /// `kLineOfSightFilter` (`CBallCamera.cpp:34`), also used verbatim by
 /// `CheckTransitionLineOfSight`: `MakeIncludeExclude({Solid}, {ProjectilePassthrough,
@@ -269,13 +265,13 @@ pub fn predict_failsafe_from_live<'a>(
   let cam_mgr = sm.get_member(ctx, "cameraManager")?;
   let ball_cam = cam_mgr.get_member(ctx, "ballCamera")?; // auto-derefs *CBallCamera
 
-  let cam_origin = read_as_transform(ctx, &ball_cam.get_member(ctx, "transform")?)?
+  let cam_origin = read_transform_member(ctx, &ball_cam, "transform")?
     .w_axis
     .truncate();
-  let look_pos = read_as_vec3(ctx, &ball_cam.get_member(ctx, "lookPos")?)?;
+  let look_pos = read_vec3_member(ctx, &ball_cam, "lookPos")?;
 
   let player = sm.get_member(ctx, "player")?;
-  let player_xf = read_as_transform(ctx, &player.get_member(ctx, "transform")?)?;
+  let player_xf = read_transform_member(ctx, &player, "transform")?;
   let player_pos = player_xf.w_axis.truncate();
 
   let flat = |v: Vec3| Vec3::new(v.x, v.y, 0.0);
@@ -363,10 +359,10 @@ fn too_close_actor_facing(
   // `x34_transform` is at a fixed offset for every `CActor` subclass; retype the
   // bare `CEntity` handle from the slot so the member resolves.
   actor.type_name = "CActor".into();
-  let actor_pos = read_as_transform(ctx, &actor.get_member(ctx, "transform")?)?
+  let actor_pos = read_transform_member(ctx, &actor, "transform")?
     .w_axis
     .truncate();
-  let cam_forward = read_as_transform(ctx, &ball_cam.get_member(ctx, "transform")?)?
+  let cam_forward = read_transform_member(ctx, ball_cam, "transform")?
     .y_axis
     .truncate();
 
@@ -398,6 +394,7 @@ fn player_eye_height(ctx: &Ctx, player: &GameInstance) -> Option<f32> {
 mod tests {
   use super::*;
   use crate::mem::game_version::GameVersion;
+  use crate::test_support::{load_defs, load_mem1};
   use crate::world::collision_mesh::CollisionMesh;
 
   /// Diagnostic (not an assertion): dump every input the failsafe prediction
@@ -406,26 +403,11 @@ mod tests {
   #[test]
   #[ignore = "diagnostic dump; run explicitly with --nocapture"]
   fn dump_failsafe_inputs_from_live() {
-    use crate::mem::game_memory::GameMemory;
     use crate::mem::globals::get_state_manager;
     use crate::mem::math_utils::{read_as_quat, read_as_transform, read_as_vec3};
-    use crate::structs::prime_structs::GameStructs;
 
-    let path = std::env::var("PRIMEWATCH_MEM1_RAW")
-      .unwrap_or_else(|_| format!("{}/mem1.raw", env!("CARGO_MANIFEST_DIR")));
-    if !std::path::Path::new(&path).exists() {
-      eprintln!("skipping: {path} not found");
-      return;
-    }
-    let mut mem = GameMemory::new();
-    mem.load_from_file(&path).expect("read mem1.raw");
-    let mut structs = GameStructs::new_empty();
-    structs
-      .load_from_dir(
-        concat!(env!("CARGO_MANIFEST_DIR"), "/prime_defs"),
-        GameVersion::default(),
-      )
-      .expect("load prime_defs");
+    let Some(mem) = load_mem1() else { return };
+    let structs = load_defs();
     let ctx = Ctx::new(&structs, &mem, GameVersion::default());
 
     let sm = get_state_manager(&ctx).expect("state manager");

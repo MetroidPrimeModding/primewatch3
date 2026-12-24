@@ -8,9 +8,9 @@ use super::super::WorldRenderer;
 use super::super::types::OVERLAY_LINE_HEIGHT;
 
 impl WorldRenderer {
-  /// `WorldRenderer::drawPickup`: the `drawPhysicsActor` body plus two label
-  /// lines — `"<item> <amount>/<capacity>"` above and `"<curTime>/<lifeTime>"`
-  /// below the projected point.
+  /// The physics-actor drawing plus two label lines —
+  /// `"<item> <amount>/<capacity>"` above and `"<curTime>/<lifeTime>"` below the
+  /// projected point.
   pub(super) fn draw_pickup(&mut self, ctx: &Ctx, entity: &GameInstance, is_highlighted: bool) {
     self.draw_physics_actor(ctx, entity, is_highlighted);
 

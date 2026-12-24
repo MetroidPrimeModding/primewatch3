@@ -1,5 +1,5 @@
 //! Per-revision type layouts exported from a `-g` decomp build by `dtk dwarf types`
-//! (`prime_defs/layouts/<VERSION>.json.gz`, see `doc/multi-version.md`).
+//! (`prime_defs/layouts/<VERSION>.json.gz`).
 //!
 //! mwcc's DWARF 1.1 names types by bare identifier, so many template instantiations
 //! share a name (`vector`, `single_ptr`, ...). dtk lists those under `conflicts`,

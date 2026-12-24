@@ -45,9 +45,6 @@ fn pc_vert(pos: Vec3, color: Vec4) -> Vert {
 }
 
 /// Solid axis-aligned box as 36 triangle vertices (6 faces, 2 tris each).
-///
-/// `ShapeGenerator::generateCube`. Vertex order and per-face normals are
-/// transcribed verbatim.
 pub fn generate_cube(min: Vec3, max: Vec3, color: Vec4) -> Vec<Vert> {
   let mut verts = Vec::with_capacity(36);
   let mut push_face = |pts: [Vec3; 6], normal: Vec3| {
@@ -133,18 +130,10 @@ pub fn generate_cube(min: Vec3, max: Vec3, color: Vec4) -> Vec<Vert> {
   verts
 }
 
-/// Solid box specified by centre + full size —
-/// `ShapeGenerator::generateCubeFromCenter`.
-#[allow(dead_code)]
-pub fn generate_cube_from_center(center: Vec3, size: Vec3, color: Vec4) -> Vec<Vert> {
-  generate_cube(center - size / 2.0, center + size / 2.0, color)
-}
-
 /// Box wireframe as 24 line vertices (12 edges).
 ///
-/// `ShapeGenerator::generateCubeLines`. Verbatim C++ quirk: every vertex gets
-/// `normal = {0,0,-1}` regardless of which edge it belongs to. `barycentric`
-/// defaults to `{-1,-1,-1}`.
+/// Every vertex gets `normal = {0,0,-1}` regardless of which edge it belongs to.
+/// `barycentric` defaults to `{-1,-1,-1}`.
 pub fn generate_cube_lines(min: Vec3, max: Vec3, color: Vec4) -> Vec<Vert> {
   let mut verts = Vec::with_capacity(24);
   let normal = Vec3::new(0.0, 0.0, -1.0);
@@ -211,9 +200,7 @@ pub fn generate_cube_lines(min: Vec3, max: Vec3, color: Vec4) -> Vec<Vert> {
 }
 
 /// Rotate the reference point `{0,0,1}` by `longitude` about +Z then `latitude`
-/// about +Y — the `glm::quat(vec3(0,0,lon)) * glm::quat(vec3(0,lat,0)) *
-/// vec3{0,0,1}` idiom used throughout `generateSphere` / `generateTruncatedSphere`.
-/// Every rotation is single-axis, so there is no euler-order ambiguity.
+/// about +Y. Every rotation is single-axis, so there is no euler-order ambiguity.
 fn sphere_point(longitude: f32, latitude: f32) -> Vec3 {
   Quat::from_rotation_z(longitude) * Quat::from_rotation_y(latitude) * Vec3::new(0.0, 0.0, 1.0)
 }
@@ -221,9 +208,8 @@ fn sphere_point(longitude: f32, latitude: f32) -> Vec3 {
 const SPHERE_LATITUDE_LINES: i32 = 15;
 const SPHERE_LONGITUDE_LINES: i32 = 20;
 
-/// Emit one latitude band (`SPHERE_LONGITUDE_LINES` quads, 6 verts each) — the
-/// shared inner loop of `generateSphere` / `generateTruncatedSphere`, including
-/// the `latitudeLine == 0` normal hack.
+/// Emit one latitude band (`SPHERE_LONGITUDE_LINES` quads, 6 verts each), shared
+/// by the full and truncated spheres.
 fn emit_sphere_band(band: SphereBand<'_>) {
   let SphereBand {
     verts,
@@ -248,7 +234,8 @@ fn emit_sphere_band(band: SphereBand<'_>) {
     let mut n = (top_right - top_left)
       .cross(top_right - bottom_right)
       .normalize();
-    // hack
+    // In the pole band `top_left` and `top_right` coincide, so the normal above
+    // is degenerate; take it from other edges.
     if latitude_line == 0 {
       n = (top_right - bottom_left)
         .cross(top_right - bottom_right)
@@ -278,9 +265,6 @@ struct SphereBand<'a> {
 }
 
 /// UV sphere as `15 * 20 * 6 = 1800` triangle vertices.
-///
-/// `ShapeGenerator::generateSphere`. Keeps the `latitudeLine == 0` normal hack
-/// and the 6-vertex-per-quad winding.
 pub fn generate_sphere(center: Vec3, radius: f32, color: Vec4) -> Vec<Vert> {
   let mut verts = Vec::with_capacity((SPHERE_LATITUDE_LINES * SPHERE_LONGITUDE_LINES * 6) as usize);
   let radians_per_latitude = std::f32::consts::PI / SPHERE_LATITUDE_LINES as f32;
@@ -307,8 +291,6 @@ pub fn generate_sphere(center: Vec3, radius: f32, color: Vec4) -> Vec<Vert> {
 
 /// Sphere with everything below `bottom_distance` (a +Z-axis distance from the
 /// centre) removed and replaced by a flat fan cap.
-///
-/// `ShapeGenerator::generateTruncatedSphere`.
 pub fn generate_truncated_sphere(
   center: Vec3,
   radius: f32,
@@ -359,9 +341,8 @@ pub fn generate_truncated_sphere(
     verts.push(tri_vert(center + bottom_left * radius, color, n, BARY_X));
     verts.push(tri_vert(center + bottom_right * radius, color, n, BARY_Y));
     // TODO: verify if this should be fixed
-    // C++ `center + glm::vec3{0, 0, bottomLatitudeZDist}` — the apex is NOT scaled
-    // by `radius` (`bottomLatitudeZDist` already carries it) but IS offset by
-    // `center`. Faithful to the C++.
+    // The apex is NOT scaled by `radius` (`bottom_latitude_z_dist` already carries
+    // it) but IS offset by `center`.
     verts.push(tri_vert(
       center + Vec3::new(0.0, 0.0, bottom_latitude_z_dist),
       color,
@@ -374,7 +355,7 @@ pub fn generate_truncated_sphere(
 }
 
 /// Project an NDC-space point back through `inv` (an inverse projection matrix)
-/// and perspective-divide — `ShapeGenerator::invertHelper`.
+/// and perspective-divide.
 fn invert_helper(inv: Mat4, v: Vec3) -> Vec3 {
   let r = inv * v.extend(1.0);
   (r / r.w).truncate()
@@ -383,8 +364,7 @@ fn invert_helper(inv: Mat4, v: Vec3) -> Vec3 {
 /// Camera frustum as a line set: a coloured centre ray, four corner rays, and the
 /// four far-plane connecting segments.
 ///
-/// `ShapeGenerator::generateCameraLineSegments`. `perspective` is the camera
-/// projection, `transform` its world matrix.
+/// `perspective` is the camera projection, `transform` its world matrix.
 pub fn generate_camera_line_segments(
   perspective: Mat4,
   transform: Mat4,
@@ -497,18 +477,7 @@ mod tests {
   }
 
   #[test]
-  fn cube_from_center_matches_derived_corners() {
-    let center = Vec3::new(1.0, 2.0, 3.0);
-    let size = Vec3::new(2.0, 4.0, 6.0);
-    let color = Vec4::new(0.25, 0.5, 0.75, 1.0);
-    assert_eq!(
-      generate_cube_from_center(center, size, color),
-      generate_cube(center - size / 2.0, center + size / 2.0, color)
-    );
-  }
-
-  #[test]
-  fn cube_lines_has_24_verts_all_with_the_verbatim_normal() {
+  fn cube_lines_has_24_verts_all_with_the_same_normal() {
     let verts = generate_cube_lines(Vec3::ZERO, Vec3::ONE, Vec4::ONE);
     assert_eq!(verts.len(), 24);
     for v in &verts {

@@ -150,9 +150,10 @@ fn load_obb_tree(ctx: &Ctx, tree: &GameInstance) -> Option<CollisionMesh> {
 
 /// Local-space AABB of the vertex list (`(0, 0)` when empty).
 fn bounds(verts: &[Vec3]) -> (Vec3, Vec3) {
-  verts.iter().fold((Vec3::ZERO, Vec3::ZERO), |(mn, mx), &v| {
-    (mn.min(v), mx.max(v))
-  })
+  let first = verts.first().copied().unwrap_or(Vec3::ZERO);
+  verts
+    .iter()
+    .fold((first, first), |(mn, mx), &v| (mn.min(v), mx.max(v)))
 }
 
 /// `vec["count"]` clamped to [`COUNT_CAP`]; `None` if the count itself is
@@ -229,45 +230,18 @@ mod tests {
   use crate::mem::game_object_utils::get_all_objects;
   use crate::mem::game_version::GameVersion;
   use crate::mem::math_utils::read_as_transform;
-  use crate::structs::prime_structs::GameStructs;
-
-  fn load_defs() -> GameStructs {
-    let mut structs = GameStructs::new_empty();
-    structs
-      .load_from_dir(
-        concat!(env!("CARGO_MANIFEST_DIR"), "/prime_defs"),
-        GameVersion::default(),
-      )
-      .expect("load prime_defs");
-    structs
-  }
+  use crate::test_support::{load_defs, load_dump};
 
   /// The platform-collision dump: editor id `0x0014009B` is a platform with a
   /// `treeGroup`, Samus standing on it.
   fn load_platform_dump() -> Option<GameMemory> {
-    let path = std::env::var("PRIMEWATCH_PLATFORM_RAW")
-      .unwrap_or_else(|_| format!("{}/mem1_platform_collision.raw", env!("CARGO_MANIFEST_DIR")));
-    if !std::path::Path::new(&path).exists() {
-      eprintln!("skipping platform_collision dump test: {path} not found");
-      return None;
-    }
-    let mut mem = GameMemory::new();
-    mem.load_from_file(&path).expect("read platform dump");
-    Some(mem)
+    load_dump("PRIMEWATCH_PLATFORM_RAW", "mem1_platform_collision.raw")
   }
 
   /// `mem1_stone_toad.raw`: Samus standing on a `CPuddleToadGamma`, whose
   /// `GetCollisionPrimitive` override returns a `dcln` OBB group.
   fn load_stone_toad_dump() -> Option<GameMemory> {
-    let path = std::env::var("PRIMEWATCH_STONE_TOAD_RAW")
-      .unwrap_or_else(|_| format!("{}/mem1_stone_toad.raw", env!("CARGO_MANIFEST_DIR")));
-    if !std::path::Path::new(&path).exists() {
-      eprintln!("skipping stone_toad dump test: {path} not found");
-      return None;
-    }
-    let mut mem = GameMemory::new();
-    mem.load_from_file(&path).expect("read stone toad dump");
-    Some(mem)
+    load_dump("PRIMEWATCH_STONE_TOAD_RAW", "mem1_stone_toad.raw")
   }
 
   #[test]
@@ -280,6 +254,13 @@ mod tests {
     let (mn, mx) = bounds(&[Vec3::new(-1.0, 2.0, 0.0), Vec3::new(3.0, -4.0, 5.0)]);
     assert_eq!(mn, Vec3::new(-1.0, -4.0, 0.0));
     assert_eq!(mx, Vec3::new(3.0, 2.0, 5.0));
+  }
+
+  #[test]
+  fn bounds_excludes_the_origin() {
+    let (mn, mx) = bounds(&[Vec3::new(2.0, -5.0, 3.0), Vec3::new(4.0, -1.0, 7.0)]);
+    assert_eq!(mn, Vec3::new(2.0, -5.0, 3.0));
+    assert_eq!(mx, Vec3::new(4.0, -1.0, 7.0));
   }
 
   #[test]

@@ -2,16 +2,12 @@ use glam::{Mat4, Vec3, Vec4};
 
 use crate::ctx::Ctx;
 use crate::gl::shapes;
-use crate::mem::math_utils::{read_as_transform, read_as_vec3};
+use crate::mem::math_utils::{read_transform_member, read_vec3_member};
 use crate::structs::prime_structs::GameInstance;
 
 use super::super::WorldRenderer;
 
-fn read_vec3_member(ctx: &Ctx, parent: &GameInstance, name: &str) -> Option<Vec3> {
-  read_as_vec3(ctx, &parent.get_member(ctx, name)?)
-}
-
-/// The `drawProjectile`'s nested `CProjectileWeapon` transform chain:
+/// The nested `CProjectileWeapon` transform chain:
 /// `localToWorldXf * (localXf * projOffset + localOffset) + worldOffset`, with
 /// each offset extended to a `w = 0` vec4 so the matrix translations only apply
 /// via `localToWorldXf` / `localXf` rotation-scale, and `worldOffset` added in
@@ -28,14 +24,14 @@ pub(crate) fn projectile_world_pos(
   .truncate()
 }
 
-/// `drawProjectile`'s velocity transform: `localToWorldXf * localXf *
+/// Projectile velocity transform: `localToWorldXf * localXf *
 /// vec4(velocity, 0)`.
 pub(crate) fn projectile_world_vel(local_to_world: Mat4, local_xf: Mat4, velocity: Vec3) -> Vec3 {
   (local_to_world * local_xf * velocity.extend(0.0)).truncate()
 }
 
 impl WorldRenderer {
-  /// `WorldRenderer::drawProjectile`. The `CProjectileWeapon` at `entity["projectile"]` is inline
+  /// The `CProjectileWeapon` at `entity["projectile"]` is inline
   /// (not a pointer).
   pub(super) fn draw_projectile(&mut self, ctx: &Ctx, entity: &GameInstance, is_highlighted: bool) {
     let Some(active) = entity
@@ -50,16 +46,10 @@ impl WorldRenderer {
     let Some(projectile) = entity.get_member(ctx, "projectile") else {
       return;
     };
-    let Some(local_to_world) = projectile
-      .get_member(ctx, "localToWorldXf")
-      .and_then(|m| read_as_transform(ctx, &m))
-    else {
+    let Some(local_to_world) = read_transform_member(ctx, &projectile, "localToWorldXf") else {
       return;
     };
-    let Some(local_xf) = projectile
-      .get_member(ctx, "localXf")
-      .and_then(|m| read_as_transform(ctx, &m))
-    else {
+    let Some(local_xf) = read_transform_member(ctx, &projectile, "localXf") else {
       return;
     };
     let Some(proj_off) = read_vec3_member(ctx, &projectile, "projOffset") else {
@@ -87,7 +77,7 @@ impl WorldRenderer {
     let pos = projectile_world_pos(local_to_world, local_xf, proj_off, local_off, world_off);
     let vel = projectile_world_vel(local_to_world, local_xf, velocity);
 
-    // component-wise (glam `Vec3 * Vec3` is Hadamard, matching `glm::vec3`).
+    // component-wise (glam `Vec3 * Vec3` is Hadamard).
     let size = Vec3::splat(extent) / 2.0 * scale;
     let min = pos - size;
     let max = pos + size;
@@ -121,10 +111,7 @@ impl WorldRenderer {
 #[cfg(test)]
 mod tests {
   use super::*;
-
-  fn approx(a: Vec3, b: Vec3) {
-    assert!((a - b).length() < 1e-3, "{a:?} != {b:?}");
-  }
+  use crate::test_support::approx;
 
   #[test]
   fn projectile_world_pos_identity_transforms_sum_offsets() {

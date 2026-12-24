@@ -469,15 +469,9 @@ mod tests {
     use crate::mem::game_memory::GameMemory;
     use crate::mem::game_object_utils::get_all_objects;
     use crate::mem::game_version::GameVersion;
-    use crate::structs::prime_structs::GameStructs;
+    use crate::test_support::load_defs;
 
-    let mut structs = GameStructs::new_empty();
-    structs
-      .load_from_dir(
-        concat!(env!("CARGO_MANIFEST_DIR"), "/prime_defs"),
-        GameVersion::default(),
-      )
-      .unwrap();
+    let structs = load_defs();
     let mut mem = GameMemory::new();
     mem
       .load_from_file(concat!(env!("CARGO_MANIFEST_DIR"), "/mem1_exo_room1.raw"))

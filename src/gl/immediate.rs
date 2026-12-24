@@ -1,13 +1,8 @@
 //! `ImmediateModeBuffer`, **CPU-only**.
 //!
-//! **Deviation (sanctioned, for testability):** the C++ class owns two
-//! `OpenGLMesh`es and does its own `drawTris` / `drawLines` upload+draw. This
-//! port is pure CPU — it accumulates `Vec<Vert>` and exposes them; the
-//! `WorldRenderer` owns the [`crate::gl::mesh::DynamicMesh`] pair and does
-//! `mesh.upload(dev, q, imm.tri_verts()); mesh.draw(pass)` each frame. The
-//! "push-vertices-per-frame" pattern is preserved, the GPU half is lifted to the
-//! caller. So `drawTris` / `drawLines` become [`ImmediateModeBuffer::tri_verts`]
-//! / [`ImmediateModeBuffer::line_verts`].
+//! Geometry is pushed every frame into plain `Vec<Vert>`s. The `WorldRenderer`
+//! owns the matching [`crate::gl::mesh::DynamicMesh`]es and does the upload and
+//! draw, which keeps this testable without a GPU.
 
 use glam::{Mat3, Mat4, Vec3, Vec4};
 
@@ -31,7 +26,6 @@ impl Default for ImmediateModeBuffer {
 
 #[allow(dead_code)]
 impl ImmediateModeBuffer {
-  /// The ctor, minus the two `make_unique<OpenGLMesh>`.
   pub fn new() -> Self {
     Self {
       line_verts: Vec::new(),
@@ -42,34 +36,31 @@ impl ImmediateModeBuffer {
     }
   }
 
-  /// `clear()`.
   pub fn clear(&mut self) {
     self.tri_verts.clear();
     self.line_verts.clear();
   }
 
-  /// Accumulated triangle verts — replaces `drawTris`.
+  /// Accumulated triangle verts.
   pub fn tri_verts(&self) -> &[Vert] {
     &self.tri_verts
   }
 
-  /// Accumulated line verts — replaces `drawLines`.
+  /// Accumulated line verts.
   pub fn line_verts(&self) -> &[Vert] {
     &self.line_verts
   }
 
-  /// `setColor`.
   pub fn set_color(&mut self, color: [f32; 4]) {
     self.current_color = color;
   }
 
-  /// `setTransform`: `normalTransform = transpose(inverse(vertTransform))`.
+  /// `normal_transform = transpose(inverse(vert_transform))`.
   pub fn set_transform(&mut self, tf: Mat4) {
     self.vert_transform = tf;
     self.normal_transform = Mat3::from_mat4(tf).inverse().transpose();
   }
 
-  /// `addLine(vec3, vec3)`.
   pub fn add_line(&mut self, start: Vec3, end: Vec3) {
     let a = Vert {
       pos: start.to_array(),
@@ -86,12 +77,10 @@ impl ImmediateModeBuffer {
     self.add_line_vert(a, b);
   }
 
-  /// `addLine(Vert, Vert)`.
   pub fn add_line_vert(&mut self, a: Vert, b: Vert) {
     self.add_lines(&[a, b]);
   }
 
-  /// `addTri(vec3, vec3, vec3)`.
   pub fn add_tri(&mut self, a: Vec3, b: Vec3, c: Vec3) {
     let n = (a - b).cross(a - c).normalize();
     let mk = |pos: Vec3, bary: [f32; 3]| Vert {
@@ -106,34 +95,11 @@ impl ImmediateModeBuffer {
     self.add_tri_vert(va, vb, vc);
   }
 
-  /// `addTri(Vert, Vert, Vert)`.
   pub fn add_tri_vert(&mut self, a: Vert, b: Vert, c: Vert) {
     self.add_tris(&[a, b, c]);
   }
 
-  /// `addQuad(vec3, vec3, vec3, vec3)` — note `d` reuses the `[1, 0, 0]`
-  /// barycentric.
-  pub fn add_quad(&mut self, a: Vec3, b: Vec3, c: Vec3, d: Vec3) {
-    let n = (a - b).cross(a - c).normalize();
-    let mk = |pos: Vec3, bary: [f32; 3]| Vert {
-      pos: pos.to_array(),
-      color: self.current_color,
-      normal: n.to_array(),
-      barycentric: bary,
-    };
-    let va = mk(a, [1.0, 0.0, 0.0]);
-    let vb = mk(b, [0.0, 1.0, 0.0]);
-    let vc = mk(c, [0.0, 0.0, 1.0]);
-    let vd = mk(d, [1.0, 0.0, 0.0]);
-    self.add_quad_vert(va, vb, vc, vd);
-  }
-
-  /// `addQuad(Vert, Vert, Vert, Vert)`.
-  pub fn add_quad_vert(&mut self, a: Vert, b: Vert, c: Vert, d: Vert) {
-    self.add_tris(&[a, b, c, c, d, a]);
-  }
-
-  /// `addLines`: push a transformed copy of each input.
+  /// Push a transformed copy of each input.
   pub fn add_lines(&mut self, verts: &[Vert]) {
     let vt = self.vert_transform;
     let nt = self.normal_transform;
@@ -142,7 +108,7 @@ impl ImmediateModeBuffer {
       .extend(verts.iter().map(|v| transform_vert(vt, nt, v)));
   }
 
-  /// `addTris`: push a transformed copy of each input.
+  /// Push a transformed copy of each input.
   pub fn add_tris(&mut self, verts: &[Vert]) {
     let vt = self.vert_transform;
     let nt = self.normal_transform;
@@ -153,8 +119,8 @@ impl ImmediateModeBuffer {
 }
 
 /// The per-vertex transform:
-/// `pos = (vertTransform * vec4(pos, 1)).xyz`,
-/// `normal = normalize(normalTransform * normal)`, colour + barycentric passed
+/// `pos = (vert_transform * vec4(pos, 1)).xyz`,
+/// `normal = normalize(normal_transform * normal)`, colour + barycentric passed
 /// through.
 fn transform_vert(vt: Mat4, nt: Mat3, v: &Vert) -> Vert {
   let pos = (vt * Vec4::new(v.pos[0], v.pos[1], v.pos[2], 1.0)).truncate();
@@ -225,24 +191,6 @@ mod tests {
     assert_eq!(v[0].barycentric, [1.0, 0.0, 0.0]);
     assert_eq!(v[1].barycentric, [0.0, 1.0, 0.0]);
     assert_eq!(v[2].barycentric, [0.0, 0.0, 1.0]);
-  }
-
-  #[test]
-  fn add_quad_pushes_six_tri_verts_in_abccda_order() {
-    let mut imm = ImmediateModeBuffer::new();
-    let a = Vec3::new(0.0, 0.0, 0.0);
-    let b = Vec3::new(1.0, 0.0, 0.0);
-    let c = Vec3::new(1.0, 1.0, 0.0);
-    let d = Vec3::new(0.0, 1.0, 0.0);
-    imm.add_quad(a, b, c, d);
-    let v = imm.tri_verts();
-    assert_eq!(v.len(), 6);
-    assert_eq!(v[0].pos, a.to_array());
-    assert_eq!(v[1].pos, b.to_array());
-    assert_eq!(v[2].pos, c.to_array());
-    assert_eq!(v[3].pos, c.to_array());
-    assert_eq!(v[4].pos, d.to_array());
-    assert_eq!(v[5].pos, a.to_array());
   }
 
   #[test]

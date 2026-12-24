@@ -143,7 +143,9 @@ impl<R: Read + Seek> Reader<R> {
     let mut raw = vec![0u8; n_excl * 16];
     r.read_exact(&mut raw)?;
     cfg.exclude = raw
-      .chunks_exact(16)
+      .as_chunks::<16>()
+      .0
+      .iter()
       .map(|e| u64_at(e, 0) as usize..u64_at(e, 8) as usize)
       .collect();
     cfg.validate()?;
@@ -182,7 +184,7 @@ impl<R: Read + Seek> Reader<R> {
     r.read_exact(&mut raw)?;
     self.chunks.clear();
     self.total_frames = 0;
-    for e in raw.chunks_exact(12) {
+    for e in raw.as_chunks::<12>().0 {
       let count = u32_at(e, 8);
       self.chunks.push((u64_at(e, 0), count, self.total_frames));
       self.total_frames += u64::from(count);
@@ -368,7 +370,9 @@ impl<R: Read + Seek> Reader<R> {
     let mut file_off = off + (CHUNK_HEADER_LEN + table.len() + comp.len()) as u64;
     let (group_table, key_table) = table.split_at(n_groups * 8);
     let groups: Vec<GroupInfo> = group_table
-      .chunks_exact(8)
+      .as_chunks::<8>()
+      .0
+      .iter()
       .map(|e| {
         let g = GroupInfo {
           file_off,
@@ -419,7 +423,7 @@ impl<R: Read + Seek> Reader<R> {
 
     let mut rest = &comp[meta_comp..];
     let mut key_segs = Vec::with_capacity(n_key);
-    for e in key_table.chunks_exact(4) {
+    for e in key_table.as_chunks::<4>().0 {
       let (seg, tail) = rest
         .split_at_checked(u32_at(e, 0) as usize)
         .ok_or_else(|| io::Error::other("corrupt chunk: key segment table"))?;

@@ -1,4 +1,4 @@
-//! Which Metroid Prime revision is running (see `doc/multi-version.md`).
+//! Which Metroid Prime revision is running.
 //!
 //! Detected from the disc header the apploader copies to `0x80000000`: the 6-byte
 //! game ID followed by the disc number and the disc revision byte.

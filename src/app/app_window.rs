@@ -430,7 +430,7 @@ impl AppWindow {
 
     // --- menu bar --------------------------------------------------------------
     //
-    // egui 0.36 has no context-level `TopBottomPanel`, so the bar is
+    // egui has no context-level `TopBottomPanel`, so the bar is
     // a top-anchored `Area` + `Frame::menu`. The render-config menus live on
     // `WorldRenderer::render_view_menu` / `render_world_object_menus`.
     if defs_loaded {

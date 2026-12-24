@@ -187,6 +187,7 @@ impl App {
     let mut mem = GameMemory::new();
     let mut dolphin = DolphinMemoryAccess::new();
     let mut reader = None;
+    let mut toasts = Toasts::default();
 
     let mut structs = GameStructs::new_empty();
     let (defs_loaded, status_text) = match load_defs(&mut structs, GameVersion::default()) {
@@ -206,7 +207,10 @@ impl App {
     if std::path::Path::new("./mem1.raw").exists() {
       match mem.load_from_file("./mem1.raw") {
         Ok(()) => println!("Loaded ./mem1.raw"),
-        Err(err) => eprintln!("Failed to load ./mem1.raw: {err}"),
+        Err(err) => {
+          eprintln!("Failed to load ./mem1.raw: {err}");
+          toasts.error(format!("Failed to load ./mem1.raw: {err}"));
+        }
       }
     }
 
@@ -219,13 +223,15 @@ impl App {
           reader = Some(r);
           println!("Attached to Dolphin pid {pid}");
         }
-        Err(e) => eprintln!("Failed to attach to Dolphin pid {pid}: {e}"),
+        Err(e) => {
+          eprintln!("Failed to attach to Dolphin pid {pid}: {e}");
+          toasts.error(format!("Failed to attach to Dolphin pid {pid}: {e}"));
+        }
       }
     } else if pids.len() > 1 {
       println!("{} Dolphin processes found; not auto-attaching", pids.len());
     }
 
-    let mut toasts = Toasts::default();
     if defs_loaded {
       toasts.info(&status_text);
     }

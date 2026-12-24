@@ -202,7 +202,7 @@ mod tests {
   use crate::mem::game_memory::GameMemory;
   use crate::mem::game_object_utils::get_all_objects;
   use crate::mem::game_version::GameVersion;
-  use crate::structs::prime_structs::GameStructs;
+  use crate::test_support::load_defs;
 
   #[test]
   fn unknown_functions_get_a_stable_placeholder_label() {
@@ -222,13 +222,7 @@ mod tests {
   /// non-empty, current state (if set) named, every target in range.
   #[test]
   fn graphs_read_from_dumps_are_coherent() {
-    let mut structs = GameStructs::new_empty();
-    structs
-      .load_from_dir(
-        concat!(env!("CARGO_MANIFEST_DIR"), "/prime_defs"),
-        GameVersion::default(),
-      )
-      .expect("load prime_defs");
+    let structs = load_defs();
     let mut checked = 0;
     for entry in std::fs::read_dir(env!("CARGO_MANIFEST_DIR"))
       .unwrap()

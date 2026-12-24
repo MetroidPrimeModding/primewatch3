@@ -42,9 +42,9 @@ pub(super) struct WorldViewInput {
   pub(super) hover_pos: Option<(f32, f32)>,
 }
 
-/// Result of [`InputState::plan`] — a [`WorldInput`] plus the direct
-/// `worldRenderer` mutations `processInput` performs (ghost record/clear,
-/// detached-camera movement) and the resolved mouse-capture state.
+/// Result of [`InputState::plan`] — a [`WorldInput`] plus the direct renderer
+/// mutations (ghost record/clear, detached-camera movement) and the resolved
+/// mouse-capture state.
 pub(super) struct InputPlan {
   pub(super) world_input: WorldInput,
   pub(super) ghost_record: [bool; 5],

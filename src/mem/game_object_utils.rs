@@ -186,29 +186,7 @@ mod tests {
   use crate::mem::game_memory::GameMemory;
   use crate::mem::game_version::GameVersion;
   use crate::structs::prime_structs::{GameMember, GameStruct, GameStructs};
-
-  fn load_defs() -> GameStructs {
-    let mut structs = GameStructs::new_empty();
-    structs
-      .load_from_dir(
-        concat!(env!("CARGO_MANIFEST_DIR"), "/prime_defs"),
-        GameVersion::default(),
-      )
-      .expect("load prime_defs");
-    structs
-  }
-
-  fn load_mem1() -> Option<GameMemory> {
-    let path = std::env::var("PRIMEWATCH_MEM1_RAW")
-      .unwrap_or_else(|_| format!("{}/mem1.raw", env!("CARGO_MANIFEST_DIR")));
-    if !std::path::Path::new(&path).exists() {
-      eprintln!("skipping game_object_utils mem1.raw tests: {path} not found");
-      return None;
-    }
-    let mut mem = GameMemory::new();
-    mem.load_from_file(&path).expect("read mem1.raw");
-    Some(mem)
-  }
+  use crate::test_support::{load_defs, load_mem1};
 
   #[test]
   fn object_list_entry_resolves_as_struct_with_stride_8() {
@@ -313,7 +291,6 @@ mod tests {
       size: 8,
       decomp_name: "SObjectTag".into(),
       extends: vec![],
-      members_by_offset: BTreeMap::new(),
       members_by_name: BTreeMap::new(),
       members_by_order: Vec::new(),
     };

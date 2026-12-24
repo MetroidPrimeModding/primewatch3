@@ -5,6 +5,13 @@ on:
     branches: [ main ]
     tags:
       - 'v[0-9]+.*'
+  pull_request:
+
+# A newer push to a pull request cancels its previous run. Every other run gets a group of its own,
+# so runs on main and tags are never cancelled.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
   CARGO_TERM_COLOR: always
@@ -37,11 +44,46 @@ jobs:
         path: release-notes.md
         if-no-files-found: error
 
+  lint:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+    - uses: actions/checkout@v7
+      with:
+        submodules: recursive
+
+    - name: Install Linux build deps
+      run: |
+        sudo apt-get update
+        sudo apt-get install -y \
+          libgtk-3-dev \
+          libudev-dev \
+          libwayland-dev \
+          libxkbcommon-dev \
+          libx11-dev \
+          libxrandr-dev \
+          libxi-dev \
+          libxcursor-dev
+
+    - uses: dtolnay/rust-toolchain@stable
+      with:
+        components: rustfmt, clippy
+
+    - uses: Swatinem/rust-cache@v2
+
+    # The bstruct submodule has its own formatting and warnings, so it's left out of both.
+    - name: Check formatting
+      run: cargo fmt -p primewatch3 -p memstream -p dolphin-capture --check
+
+    - name: Clippy
+      run: cargo clippy -p primewatch3 -p dolphin-capture -p memstream --all-targets --no-deps -- -D warnings
+
   build:
     needs: check
     runs-on: ${{ matrix.os }}
     permissions:
-      contents: write
+      contents: read
     strategy:
       fail-fast: false
       matrix:
@@ -84,7 +126,7 @@ jobs:
       run: cargo build --release
 
     - name: Test
-      run: cargo test --release
+      run: cargo test --release --workspace
 
     # Windows: pwsh + Compress-Archive. Not `tar` under bash — Git-for-Windows bash may
     # shadow System32's bsdtar with GNU tar, which cannot write a real zip and would
@@ -123,16 +165,38 @@ jobs:
         path: primewatch3/**
         if-no-files-found: error
 
-    - name: Download release notes
+    - name: Upload release archive
       if: startsWith(github.ref, 'refs/tags/v')
+      uses: actions/upload-artifact@v7
+      with:
+        name: release-archive-${{ matrix.os }}
+        path: ${{ matrix.archive }}
+        if-no-files-found: error
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [check, build]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+    - name: Download release notes
       uses: actions/download-artifact@v8
       with:
         name: release-notes
 
+    - name: Download release archives
+      uses: actions/download-artifact@v8
+      with:
+        pattern: release-archive-*
+        merge-multiple: true
+
     - name: Create Release
       uses: softprops/action-gh-release@v3
-      if: startsWith(github.ref, 'refs/tags/v')
       with:
-        files: ${{ matrix.archive }}
+        files: |
+          primewatch3-windows.zip
+          primewatch3-linux.tar.gz
+          primewatch3-macos.tar.gz
         fail_on_unmatched_files: true
         body_path: release-notes.md

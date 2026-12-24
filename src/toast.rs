@@ -1,8 +1,8 @@
-//! Minimal ephemeral toast notifications for egui 0.36.
+//! Minimal ephemeral toast notifications for egui.
 //!
-//! `egui-notify` has no release compatible with egui 0.36 yet (0.22 caps at
-//! egui `^0.34`), and the need here is small: a corner stack of self-dismissing
-//! messages to replace the permanent "Prime Watch" status window.
+//! Hand-rolled rather than using `egui-notify`, since the need here is small: a
+//! corner stack of self-dismissing messages to replace the permanent "Prime
+//! Watch" status window.
 
 use std::time::{Duration, Instant};
 

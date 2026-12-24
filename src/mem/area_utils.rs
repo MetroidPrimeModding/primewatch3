@@ -17,10 +17,7 @@ const AREA_CAP: u32 = 1024;
 /// element is `sizeof(rstl::autoptr<T>)` = 0x8 apart, and `["value"]`
 /// auto-derefs `*CGameArea` to the area handle.
 ///
-/// Deviations from C++:
-/// - C++ sets `area.name = fmt::format("area {}", i)`. `GameInstance` has no
-///   `name` field; the returned `Vec` index *is* the label and formatting it is
-///   a render-layer concern.
+/// Areas carry no name of their own; the returned `Vec` index is the label.
 pub fn get_areas(ctx: &Ctx) -> Vec<GameInstance> {
   let Some(world) = get_state_manager(ctx).and_then(|sm| sm.get_member(ctx, "world")) else {
     return vec![];
@@ -50,33 +47,7 @@ mod tests {
   use super::*;
   use crate::mem::game_memory::GameMemory;
   use crate::mem::game_version::GameVersion;
-  use crate::structs::prime_structs::GameStructs;
-
-  /// Real `.bs` schema from this crate's `prime_defs/`.
-  fn load_defs() -> GameStructs {
-    let mut structs = GameStructs::new_empty();
-    structs
-      .load_from_dir(
-        concat!(env!("CARGO_MANIFEST_DIR"), "/prime_defs"),
-        GameVersion::default(),
-      )
-      .expect("load prime_defs");
-    structs
-  }
-
-  /// Skip-if-absent loader for the offline BE dump (same contract as the
-  /// `game_object_utils.rs` / `globals.rs` tests).
-  fn load_mem1() -> Option<GameMemory> {
-    let path = std::env::var("PRIMEWATCH_MEM1_RAW")
-      .unwrap_or_else(|_| format!("{}/mem1.raw", env!("CARGO_MANIFEST_DIR")));
-    if !std::path::Path::new(&path).exists() {
-      eprintln!("skipping area_utils mem1.raw tests: {path} not found");
-      return None;
-    }
-    let mut mem = GameMemory::new();
-    mem.load_from_file(&path).expect("read mem1.raw");
-    Some(mem)
-  }
+  use crate::test_support::{load_defs, load_mem1};
 
   #[test]
   fn autoptr_element_stride_is_8() {

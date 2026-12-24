@@ -12,8 +12,8 @@ use std::rc::Rc;
 // `.bs` schema names: parsed once at startup and never mutated again, but
 // cloned constantly afterward (every member lookup, every `GameInstance`
 // resolved). `Rc<str>` makes those clones a refcount bump instead of a fresh
-// heap allocation. Single-threaded (no `thread::spawn`/`rayon` in this crate),
-// so `Rc` rather than `Arc`.
+// heap allocation. The crate does spawn threads, but the schema never leaves
+// the main one, so `Rc` rather than `Arc`.
 type TypeName = Rc<str>;
 type MemberName = Rc<str>;
 type EnumName = Rc<str>;
@@ -119,11 +119,6 @@ impl GameEnum {
     }
   }
 
-  #[allow(unused)]
-  pub fn get_value_by_name(&self, name: &str) -> Option<i64> {
-    self.values.get_by_left(name).cloned()
-  }
-
   /// Not on the per-frame hot path (enum-value formatting for UI display), so
   /// this stays an owned `String` rather than exposing the interned `Rc<str>`.
   pub fn get_name_by_value(&self, value: i64) -> Option<String> {
@@ -139,10 +134,8 @@ pub struct GameStruct {
   #[cfg_attr(not(test), expect(dead_code, reason = "read by layout_check"))]
   pub decomp_name: TypeName,
   pub extends: Vec<TypeName>,
-  pub members_by_offset: BTreeMap<i64, GameMember>,
   pub members_by_name: BTreeMap<MemberName, GameMember>,
-  /// Declaration order, preserved so bitfields sharing one offset all survive
-  /// (`members_by_offset` keeps only the last member at a given offset).
+  /// Declaration order, preserved so bitfields sharing one offset all survive.
   pub members_by_order: Vec<GameMember>,
 }
 
@@ -164,7 +157,6 @@ impl GameStruct {
         .iter()
         .map(|it| it.value.as_str().into())
         .collect(),
-      members_by_offset: BTreeMap::new(),
       members_by_name: BTreeMap::new(),
       members_by_order: Vec::new(),
     };
@@ -177,7 +169,6 @@ impl GameStruct {
   }
 
   pub fn insert_member(&mut self, member: &GameMember) {
-    self.members_by_offset.insert(member.offset, member.clone());
     self
       .members_by_name
       .insert(member.name.clone(), member.clone());
@@ -235,11 +226,6 @@ impl GameMember {
       array_length: member.array_length.map(|it| it.value()),
       pointer: member.pointer,
     }
-  }
-
-  #[allow(unused)]
-  pub fn get_type(&self, game_structs: &GameStructs) -> Option<Rc<GameStruct>> {
-    game_structs.get_struct_by_name(&self.type_name)
   }
 }
 
@@ -431,6 +417,7 @@ mod tests {
   use super::*;
   use crate::mem::game_memory::GameMemory;
   use crate::mem::game_version::GameVersion;
+  use crate::test_support::load_mem1;
 
   fn member(name: &str, type_name: &str, offset: i64) -> GameMember {
     GameMember {
@@ -459,7 +446,6 @@ mod tests {
       size,
       decomp_name: name.into(),
       extends: extends.iter().map(|it| (*it).into()).collect(),
-      members_by_offset: BTreeMap::new(),
       members_by_name: BTreeMap::new(),
       members_by_order: Vec::new(),
     };
@@ -494,8 +480,6 @@ mod tests {
       &[bit("closing", 7), bit("wasOpen", 6), bit("isOpen", 5)],
     );
 
-    // `members_by_offset` collapses them to one; `members_by_order` keeps all.
-    assert_eq!(s.members_by_offset.len(), 1);
     let names: Vec<_> = s.members_by_order.iter().map(|m| m.name.as_ref()).collect();
     assert_eq!(names, ["closing", "wasOpen", "isOpen"]);
   }
@@ -544,20 +528,6 @@ mod tests {
     );
     // absent everywhere
     assert!(c.get_member_by_name(&structs, "missing").is_none());
-  }
-
-  /// Skip-if-absent loader for the offline BE dump — same contract as the
-  /// `game_memory.rs` tests.
-  fn load_mem1() -> Option<GameMemory> {
-    let path = std::env::var("PRIMEWATCH_MEM1_RAW")
-      .unwrap_or_else(|_| format!("{}/mem1.raw", env!("CARGO_MANIFEST_DIR")));
-    if !std::path::Path::new(&path).exists() {
-      eprintln!("skipping prime_structs mem1.raw tests: {path} not found");
-      return None;
-    }
-    let mut mem = GameMemory::new();
-    mem.load_from_file(&path).expect("read mem1.raw");
-    Some(mem)
   }
 
   #[test]

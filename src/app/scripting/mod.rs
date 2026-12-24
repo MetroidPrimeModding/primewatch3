@@ -20,8 +20,7 @@
 //! via [`env::with_env`]. This is sound because scripts run **synchronously on one
 //! thread** and never retain a handle past the call: the `ScriptFrame` guard
 //! borrows both referents and clears the thread-local on drop. It is a transient
-//! call-scoped bridge, not the ambient mutable game state the port set out to
-//! remove.
+//! call-scoped bridge, not ambient mutable game state.
 //!
 //! ## Module layout
 //!

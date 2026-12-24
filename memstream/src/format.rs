@@ -150,13 +150,12 @@ pub fn unshuffle4(input: &[u8], out: &mut [u8]) {
 pub fn xor_into(dst: &mut [u8], src: &[u8]) {
   debug_assert_eq!(dst.len(), src.len());
   // u64 chunks autovectorize well; the tail handles non-multiple-of-8 lengths.
-  let mut d = dst.chunks_exact_mut(8);
-  let mut s = src.chunks_exact(8);
-  for (d, s) in (&mut d).zip(&mut s) {
-    let v = u64::from_ne_bytes(d.try_into().unwrap()) ^ u64::from_ne_bytes(s.try_into().unwrap());
-    d.copy_from_slice(&v.to_ne_bytes());
+  let (d, d_tail) = dst.as_chunks_mut::<8>();
+  let (s, s_tail) = src.as_chunks::<8>();
+  for (d, s) in d.iter_mut().zip(s) {
+    *d = (u64::from_ne_bytes(*d) ^ u64::from_ne_bytes(*s)).to_ne_bytes();
   }
-  for (d, s) in d.into_remainder().iter_mut().zip(s.remainder()) {
+  for (d, s) in d_tail.iter_mut().zip(s_tail) {
     *d ^= *s;
   }
 }

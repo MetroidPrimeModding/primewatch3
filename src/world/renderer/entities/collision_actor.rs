@@ -2,26 +2,22 @@ use glam::{Vec3, Vec4};
 
 use crate::ctx::Ctx;
 use crate::gl::shapes;
-use crate::mem::math_utils::read_as_transform;
+use crate::mem::math_utils::read_transform_member;
 use crate::structs::prime_structs::GameInstance;
 
 use super::super::WorldRenderer;
 use super::{read_vec3_at, walk_member};
 
 impl WorldRenderer {
-  /// `WorldRenderer::drawCollisionActor` minus the dead `pos`. Axis cross on the
-  /// opaque buffer, then the aabb / sphere / obbTreeGroup primitive ladder
-  /// (first non-null wins).
+  /// Axis cross on the opaque buffer, then the aabb / sphere / obbTreeGroup
+  /// primitive ladder (first non-null wins).
   pub(super) fn draw_collision_actor(
     &mut self,
     ctx: &Ctx,
     entity: &GameInstance,
     is_highlighted: bool,
   ) {
-    let Some(transform) = entity
-      .get_member(ctx, "transform")
-      .and_then(|m| read_as_transform(ctx, &m))
-    else {
+    let Some(transform) = read_transform_member(ctx, entity, "transform") else {
       return;
     };
 
@@ -99,8 +95,6 @@ impl WorldRenderer {
       self
         .render_buff
         .add_lines(&shapes::generate_cube_lines(min, max, color));
-    } else {
-      eprintln!("Uhoh! unknown collision actor!");
     }
   }
 }

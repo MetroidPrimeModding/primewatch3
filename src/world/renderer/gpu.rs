@@ -1,6 +1,6 @@
 //! GPU-facing plumbing: offscreen target creation, the `mesh_by_mrea` /
-//! `gpu_mesh_by_mrea` collision-mesh cache (`WorldRenderer::updateAreas`), and
-//! the render pass itself (`WorldRenderer::render`, minus `renderEntities`).
+//! `gpu_mesh_by_mrea` collision-mesh cache (`WorldRenderer::update_areas`), and
+//! the render pass itself (`WorldRenderer::render`).
 
 use glam::{Mat3, Mat4, Vec3, Vec4};
 
@@ -79,13 +79,24 @@ fn reconcile_area<F: FnOnce() -> Option<CollisionMesh>>(
   }
 }
 
+/// Drop meshes for areas that are no longer in the world at all. `render` prunes
+/// the GPU cache to match.
+fn evict_unlisted(
+  mesh_by_mrea: &mut std::collections::HashMap<u32, CollisionMesh>,
+  listed: &[u32],
+) {
+  mesh_by_mrea.retain(|mrea, _| listed.contains(mrea));
+}
+
 impl WorldRenderer {
-  /// `WorldRenderer::updateAreas`.
+  /// Sync `mesh_by_mrea` with the areas currently in the world.
   pub(super) fn update_areas(&mut self, ctx: &Ctx) {
+    let mut listed = Vec::new();
     for area in get_areas(ctx) {
       let Some(mrea) = area.get_member(ctx, "mrea").and_then(|m| m.read_u32(ctx)) else {
         continue;
       };
+      listed.push(mrea);
       let Some(loaded) = area
         .get_member(ctx, "isPostConstructed")
         .and_then(|m| m.read_bool(ctx))
@@ -100,10 +111,11 @@ impl WorldRenderer {
         || load_mesh(ctx, &area),
       );
     }
+    evict_unlisted(&mut self.mesh_by_mrea, &listed);
   }
 
-  /// The GPU half of `WorldRenderer::render` (minus `renderEntities`). Adds one
-  /// render pass into the offscreen `(color, depth)` target.
+  /// The GPU half of a frame: adds one render pass into the offscreen
+  /// `(color, depth)` target.
   pub fn render(
     &mut self,
     device: &wgpu::Device,
@@ -403,6 +415,20 @@ mod tests {
     let mut cpu: std::collections::HashMap<u32, CollisionMesh> = std::collections::HashMap::new();
     let mut gpu: std::collections::HashMap<u32, DynamicMesh> = std::collections::HashMap::new();
     reconcile_area(&mut cpu, &mut gpu, 0x22, true, || None);
+    assert!(cpu.is_empty());
+  }
+
+  #[test]
+  fn evict_unlisted_drops_vanished_areas() {
+    let mut cpu: std::collections::HashMap<u32, CollisionMesh> = [0x11, 0x22]
+      .into_iter()
+      .map(|mrea| (mrea, CollisionMesh::default()))
+      .collect();
+
+    evict_unlisted(&mut cpu, &[0x22, 0x33]);
+    assert_eq!(cpu.keys().copied().collect::<Vec<_>>(), [0x22]);
+
+    evict_unlisted(&mut cpu, &[]);
     assert!(cpu.is_empty());
   }
 }

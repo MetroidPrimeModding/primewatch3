@@ -1,5 +1,5 @@
 //! Per-revision symbol addresses, generated from prime-decomp's `symbols.txt` by
-//! `tools/gen_decomp_data.sh` (see `doc/multi-version.md`) into
+//! `tools/gen_decomp_data.sh` into
 //! `prime_defs/symbols/<VERSION>.txt`, and loaded with the `.bs` files.
 //!
 //! Only the matching decomp's addresses are used: a `-g` build moves code and data.

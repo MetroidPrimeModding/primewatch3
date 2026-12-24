@@ -111,7 +111,7 @@ pub(crate) fn compute_camera(p: &CameraParams) -> CameraResult {
       )
     }
   };
-  // Replaces the `glm::decompose(camView, …)` block — only `camEye` is consumed
+  // Only `camEye` is consumed
   // downstream (the shader `viewPos`). The camera-to-world translation is the
   // true eye position.
   let eye = view.inverse().w_axis.truncate();
@@ -256,6 +256,7 @@ pub(crate) fn unproject_ray(
 #[cfg(test)]
 mod tests {
   use super::*;
+  use crate::test_support::approx;
 
   fn base_params() -> CameraParams {
     CameraParams {
@@ -274,10 +275,6 @@ mod tests {
       manual_camera_pos: Vec3::ZERO,
       game_cam: GameCamera::default(),
     }
-  }
-
-  fn approx(a: Vec3, b: Vec3) {
-    assert!((a - b).length() < 1e-3, "{a:?} != {b:?}");
   }
 
   #[test]

@@ -108,7 +108,7 @@ impl CMaterialList {
   pub const NO_PLAYER_COLLISION: CMaterialList = CMaterialList(1u64 << 58);
   pub const SIXTY_THREE: CMaterialList = CMaterialList(1u64 << 63);
 
-  /// Ports the C++ `!!(a & b)` idiom — is any bit of `flag` set in `self`?
+  /// Is any bit of `flag` set in `self`?
   pub fn contains(self, flag: CMaterialList) -> bool {
     (self.0 & flag.0) != 0
   }
@@ -125,9 +125,7 @@ impl CMaterialList {
 #[derive(Default, Clone)]
 pub struct CollisionMesh {
   pub raw_verts: Vec<Vec3>,
-  pub raw_vert_materials: Vec<u16>,
   pub raw_edges: Vec<[u16; 2]>,
-  pub raw_edge_materials: Vec<u16>,
   pub raw_polys: Vec<[u16; 3]>,
   pub raw_poly_materials: Vec<u16>,
   pub min: Vec3,
@@ -197,11 +195,6 @@ pub fn load_mesh(ctx: &Ctx, area: &GameInstance) -> Option<CollisionMesh> {
   let poly_start = collision.get_member(ctx, "polyEdges")?.address;
   let vert_start = collision.get_member(ctx, "verts")?.address;
 
-  // TODO: the C++ `WorldRenderer::loadMesh` reads the per-vertex materials from
-  // the `polyEdges` pointer, not `vertMats` — an apparent bug in the original.
-  // Preserved verbatim; `raw_vert_materials` is unused by `build_vertices`.
-  let vert_material_start = collision.get_member(ctx, "polyEdges")?.address;
-  let edge_material_start = collision.get_member(ctx, "edgeMats")?.address;
   let poly_material_start = collision.get_member(ctx, "polyMats")?.address;
 
   let mem = ctx.mem;
@@ -223,15 +216,6 @@ pub fn load_mesh(ctx: &Ctx, area: &GameInstance) -> Option<CollisionMesh> {
       mem.read_f32(base.wrapping_add(8)).unwrap_or(0.0),
     ));
   }
-  // separate loop for locality reasons
-  for i in 0..vert_count {
-    res.raw_vert_materials.push(
-      mem
-        .read_u8(vert_material_start.wrapping_add(i))
-        .unwrap_or(0) as u16,
-    );
-  }
-
   for i in 0..edge_count {
     let base = edge_start.wrapping_add(i.wrapping_mul(4));
     res.raw_edges.push([
@@ -239,14 +223,6 @@ pub fn load_mesh(ctx: &Ctx, area: &GameInstance) -> Option<CollisionMesh> {
       mem.read_u16(base.wrapping_add(2)).unwrap_or(0),
     ]);
   }
-  for i in 0..edge_count {
-    res.raw_edge_materials.push(
-      mem
-        .read_u8(edge_material_start.wrapping_add(i))
-        .unwrap_or(0) as u16,
-    );
-  }
-
   for i in 0..poly_count {
     let base = poly_start.wrapping_add(i.wrapping_mul(6));
     res.raw_polys.push([
@@ -434,10 +410,10 @@ impl CollisionMesh {
 }
 
 /// The game's standability tint for a collision surface, from its material
-/// flags and world-space normal — `WorldRenderer::loadMesh`'s colour ladder.
+/// flags and world-space normal.
 ///
-/// The redundant `|| normal.z > 0.85` on all three arms is a verbatim C++
-/// quirk: in practice only a `FLOOR` flag (or a steeply upward normal, which
+/// Because of the redundant `|| normal.z > 0.85` on all three arms, in
+/// practice only a `FLOOR` flag (or a steeply upward normal, which
 /// takes the first arm) ever leaves the default grey, so walls/ceilings show
 /// grey unless their flag is set.
 pub fn surface_color(flags: CMaterialList, normal: Vec3) -> [f32; 4] {
@@ -455,7 +431,7 @@ pub fn surface_color(flags: CMaterialList, normal: Vec3) -> [f32; 4] {
 /// Standability tint from an axis-aligned face normal alone, for geometry that
 /// carries no material flags (a `CPhysicsActor`'s AABox primitive).
 ///
-/// [`surface_color`] can't be used here: its verbatim `|| n.z > 0.85` quirk
+/// [`surface_color`] can't be used here: its `|| n.z > 0.85` clause
 /// makes the wall and ceiling arms unreachable without a flag, so every
 /// non-top face falls through to the near-black `0.2` default. This picks the
 /// same three tints geometrically instead, so side faces read as walls.
@@ -497,9 +473,8 @@ pub fn collision_sphere_verts(center: Vec3, radius: f32) -> Vec<Vert> {
 mod tests {
   use super::*;
   use crate::mem::area_utils::get_areas;
-  use crate::mem::game_memory::GameMemory;
   use crate::mem::game_version::GameVersion;
-  use crate::structs::prime_structs::GameStructs;
+  use crate::test_support::{load_defs, load_mem1};
 
   fn single_triangle(mat: CMaterialList) -> CollisionMesh {
     CollisionMesh {
@@ -527,7 +502,7 @@ mod tests {
       surface_color(CMaterialList(0), Vec3::Z),
       [0.4, 0.6, 0.4, 1.0]
     );
-    // Flat normal, no flags -> default grey. The verbatim `|| n.z > 0.85` quirk
+    // Flat normal, no flags -> default grey. The `|| n.z > 0.85` clause
     // makes the WALL / CEILING arms unreachable without their flag.
     assert_eq!(
       surface_color(CMaterialList(0), Vec3::X),
@@ -655,37 +630,11 @@ mod tests {
     assert!(m.contains(CMaterialList::FLOOR));
     assert!(m.contains(CMaterialList::WALL));
     assert!(!m.contains(CMaterialList::CEILING));
-    // REDUNDANT_EDGE and FLIPPED_TRI alias 0x2000000, verbatim from C++.
+    // REDUNDANT_EDGE and FLIPPED_TRI alias 0x2000000.
     assert_eq!(
       CMaterialList::REDUNDANT_EDGE.0,
       CMaterialList::FLIPPED_TRI.0
     );
-  }
-
-  /// Real `.bs` schema from this crate's `prime_defs/` (same loader as
-  /// `area_utils.rs` tests).
-  fn load_defs() -> GameStructs {
-    let mut structs = GameStructs::new_empty();
-    structs
-      .load_from_dir(
-        concat!(env!("CARGO_MANIFEST_DIR"), "/prime_defs"),
-        GameVersion::default(),
-      )
-      .expect("load prime_defs");
-    structs
-  }
-
-  /// Skip-if-absent loader for the offline BE dump.
-  fn load_mem1() -> Option<GameMemory> {
-    let path = std::env::var("PRIMEWATCH_MEM1_RAW")
-      .unwrap_or_else(|_| format!("{}/mem1.raw", env!("CARGO_MANIFEST_DIR")));
-    if !std::path::Path::new(&path).exists() {
-      eprintln!("skipping collision_mesh mem1.raw test: {path} not found");
-      return None;
-    }
-    let mut mem = GameMemory::new();
-    mem.load_from_file(&path).expect("read mem1.raw");
-    Some(mem)
   }
 
   #[test]

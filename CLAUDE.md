@@ -43,10 +43,7 @@ cargo test
 cargo fmt
 ```
 
-`.rustfmt.toml` sets 2-space indent — match it. A linker override (`mold` on Linux, `rust-lld` on
-Windows) is checked in under `.cargo/`; if a build fails on a missing linker, that's the cause.
-(Note: the file is `.cargo/cargo.toml` — cargo only reads `.cargo/config.toml`, so it's currently
-inert; rename it if you want the override to apply.)
+`.rustfmt.toml` sets 2-space indent — match it.
 
 No live Dolphin is available in this environment for most work. Use the `.raw` dump path
 (`mem1.raw` and friends, 0x1800000 bytes of big-endian emulated RAM) for offline testing.
@@ -67,6 +64,6 @@ Memory-access code that needs a live process must be manually verified by the us
   downstream — change it carefully.
 - Add or edit a `.bs` file rather than hardcoding struct offsets in Rust. Give members the decomp
   field they read (`f32 speed = mSpeed`, `bool flag = mFlags:3:1`) rather than a literal offset, so
-  they resolve per game revision; literal offsets are only right for GM8E01_00 (see
-  `doc/multi-version.md`). `cargo test layout` checks both kinds against the decomp.
+  they resolve per game revision; literal offsets are only right for GM8E01_00.
+  `cargo test layout` checks both kinds against the decomp.
 - Prefer `Rc<str>` / `Rc<GameStruct>` over cloning `String` / struct maps on hot paths.

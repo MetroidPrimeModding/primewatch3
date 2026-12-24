@@ -54,8 +54,7 @@ pub enum EItemType {
 impl EItemType {
   /// Converts a raw memory value (`pickup["itemType"]`) into the enum. Anything
   /// not a named variant maps to [`EItemType::Invalid`], which
-  /// [`item_type_to_name`] renders as `"Unknown"` — same as the C++ switch
-  /// `default`.
+  /// [`item_type_to_name`] renders as `"Unknown"`.
   pub fn from_raw(v: u32) -> Self {
     match v {
       0 => Self::PowerBeam,
