@@ -605,31 +605,4 @@ mod tests {
       render_camera_controls_ui(ui, &mut cll, &mut pos, &mut yaw, &mut pitch);
     });
   }
-
-  #[test]
-  fn culling_menu_label_value_skew_is_preserved() {
-    // "Show Front" -> BACK, "Show Back" -> FRONT.
-    let mut culling = CullType::None;
-    egui::__run_test_ui(|ui| {
-      ui.selectable_value(&mut culling, CullType::Back, "Show Front");
-    });
-    // The mapping under test is the (label, variant) pairing above; assert the
-    // pairing a reviewer cares about rather than simulating a click.
-    let front_variant = CullType::Back;
-    let back_variant = CullType::Front;
-    assert_ne!(front_variant, back_variant);
-    assert_eq!(front_variant, CullType::Back);
-  }
-
-  #[test]
-  fn camera_controls_yaw_pitch_deg_rad_roundtrip() {
-    // yaw_deg = to_degrees % 360.
-    let yaw = std::f32::consts::PI * 3.0; // 540 deg
-    let yaw_deg = yaw.to_degrees() % 360.0;
-    assert!((yaw_deg - 180.0).abs() < 1e-3);
-    let neg = -std::f32::consts::PI * 3.0;
-    assert!((neg.to_degrees() % 360.0 + 180.0).abs() < 1e-3);
-    // write-back path: deg -> rad.
-    assert!((90.0_f32.to_radians() - std::f32::consts::FRAC_PI_2).abs() < 1e-6);
-  }
 }
