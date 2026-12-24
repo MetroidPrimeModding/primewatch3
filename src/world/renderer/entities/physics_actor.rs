@@ -2,7 +2,7 @@ use glam::{Mat4, Vec3, Vec4};
 
 use crate::ctx::Ctx;
 use crate::gl::shapes;
-use crate::mem::math_utils::read_as_transform;
+use crate::mem::math_utils::read_transform_member;
 use crate::structs::prime_structs::GameInstance;
 use crate::world::collision_mesh::{CMaterialList, collision_box_verts, collision_sphere_verts};
 use crate::world::platform_collision::{load_obb_group_meshes, obb_group_container_addr};
@@ -87,10 +87,7 @@ impl WorldRenderer {
       return;
     }
 
-    let Some(transform) = entity
-      .get_member(ctx, "transform")
-      .and_then(|m| read_as_transform(ctx, &m))
-    else {
+    let Some(transform) = read_transform_member(ctx, entity, "transform") else {
       return;
     };
     let pos = transform.w_axis.truncate();
@@ -141,10 +138,7 @@ impl WorldRenderer {
       }
     }
 
-    let Some(transform) = entity
-      .get_member(ctx, "transform")
-      .and_then(|m| read_as_transform(ctx, &m))
-    else {
+    let Some(transform) = read_transform_member(ctx, entity, "transform") else {
       return;
     };
     let base = transform.w_axis.truncate()
@@ -284,10 +278,7 @@ impl WorldRenderer {
     entity: &GameInstance,
     is_highlighted: bool,
   ) {
-    let Some(transform) = entity
-      .get_member(ctx, "transform")
-      .and_then(|m| read_as_transform(ctx, &m))
-    else {
+    let Some(transform) = read_transform_member(ctx, entity, "transform") else {
       return;
     };
     let pos = transform.w_axis.truncate();

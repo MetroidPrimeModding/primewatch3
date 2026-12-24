@@ -2,7 +2,7 @@ use glam::{Mat4, Vec3, Vec4};
 
 use crate::ctx::Ctx;
 use crate::gl::shapes;
-use crate::mem::math_utils::read_as_transform;
+use crate::mem::math_utils::read_transform_member;
 use crate::structs::prime_structs::GameInstance;
 
 use super::super::WorldRenderer;
@@ -23,10 +23,7 @@ impl WorldRenderer {
     let Some(max) = read_vec3_at(ctx, entity, &["renderBounds", "max"]) else {
       return;
     };
-    let Some(transform) = entity
-      .get_member(ctx, "transform")
-      .and_then(|m| read_as_transform(ctx, &m))
-    else {
+    let Some(transform) = read_transform_member(ctx, entity, "transform") else {
       return;
     };
 

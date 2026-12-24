@@ -1,5 +1,5 @@
 use crate::ctx::Ctx;
-use crate::mem::math_utils::read_as_transform;
+use crate::mem::math_utils::read_transform_member;
 use crate::structs::prime_structs::GameInstance;
 
 use super::super::WorldRenderer;
@@ -27,10 +27,7 @@ impl WorldRenderer {
     entity: &GameInstance,
     is_highlighted: bool,
   ) -> bool {
-    let Some(transform) = entity
-      .get_member(ctx, "transform")
-      .and_then(|m| read_as_transform(ctx, &m))
-    else {
+    let Some(transform) = read_transform_member(ctx, entity, "transform") else {
       return false;
     };
     self.sync_obb_hull(ctx, entity, "treeGroup", transform, is_highlighted)

@@ -2,14 +2,10 @@ use glam::{Mat4, Vec3, Vec4};
 
 use crate::ctx::Ctx;
 use crate::gl::shapes;
-use crate::mem::math_utils::{read_as_transform, read_as_vec3};
+use crate::mem::math_utils::{read_transform_member, read_vec3_member};
 use crate::structs::prime_structs::GameInstance;
 
 use super::super::WorldRenderer;
-
-fn read_vec3_member(ctx: &Ctx, parent: &GameInstance, name: &str) -> Option<Vec3> {
-  read_as_vec3(ctx, &parent.get_member(ctx, name)?)
-}
 
 /// The nested `CProjectileWeapon` transform chain:
 /// `localToWorldXf * (localXf * projOffset + localOffset) + worldOffset`, with
@@ -50,16 +46,10 @@ impl WorldRenderer {
     let Some(projectile) = entity.get_member(ctx, "projectile") else {
       return;
     };
-    let Some(local_to_world) = projectile
-      .get_member(ctx, "localToWorldXf")
-      .and_then(|m| read_as_transform(ctx, &m))
-    else {
+    let Some(local_to_world) = read_transform_member(ctx, &projectile, "localToWorldXf") else {
       return;
     };
-    let Some(local_xf) = projectile
-      .get_member(ctx, "localXf")
-      .and_then(|m| read_as_transform(ctx, &m))
-    else {
+    let Some(local_xf) = read_transform_member(ctx, &projectile, "localXf") else {
       return;
     };
     let Some(proj_off) = read_vec3_member(ctx, &projectile, "projOffset") else {

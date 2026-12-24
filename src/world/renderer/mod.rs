@@ -34,7 +34,7 @@ use crate::gl::shader::WorldPipelines;
 use crate::gl::{WORLD_COLOR_FORMAT, WORLD_DEPTH_FORMAT, shapes};
 use crate::mem::game_object_utils::{TUniqueID, get_object_by_entity_id};
 use crate::mem::globals::{get_game_state, get_state_manager};
-use crate::mem::math_utils::{read_as_quat, read_as_transform, read_as_vec3};
+use crate::mem::math_utils::{read_as_quat, read_transform_member, read_vec3_member};
 use crate::mem::resource_names::{ResourceNameDisplay, ResourceNames};
 use crate::structs::prime_structs::GameInstance;
 use crate::world::ball_camera_failsafe::{FailsafePrediction, predict_failsafe_from_live};
@@ -57,10 +57,6 @@ mod timeline;
 mod timeline_settings;
 mod timeline_ui;
 mod types;
-
-fn read_vec3_member(ctx: &Ctx, parent: &GameInstance, name: &str) -> Option<Vec3> {
-  read_as_vec3(ctx, &parent.get_member(ctx, name)?)
-}
 
 /// How far (world units) the shot-path line extends when it hits nothing.
 const SHOT_PATH_LENGTH: f32 = 60.0;
@@ -528,10 +524,7 @@ impl WorldRenderer {
     // --- player reads (keep last good value on a `None`) ---
     let sm = get_state_manager(ctx);
     if let Some(player) = sm.as_ref().and_then(|sm| sm.get_member(ctx, "player")) {
-      if let Some(tf) = player
-        .get_member(ctx, "transform")
-        .and_then(|m| read_as_transform(ctx, &m))
-      {
+      if let Some(tf) = read_transform_member(ctx, &player, "transform") {
         self.player.position = tf.w_axis.truncate();
       }
       if let Some(v) = read_vec3_member(ctx, &player, "velocity") {
@@ -623,10 +616,7 @@ impl WorldRenderer {
       && let Some(mut camera) = get_object_by_entity_id(ctx, cam_id)
     {
       camera.type_name = "CGameCamera".into();
-      if let Some(m) = camera
-        .get_member(ctx, "transform")
-        .and_then(|m| read_as_transform(ctx, &m))
-      {
+      if let Some(m) = read_transform_member(ctx, &camera, "transform") {
         self.game_cam.transform = m;
       }
       if let Some(v) = camera.get_member(ctx, "fov").and_then(|m| m.read_f32(ctx)) {
@@ -669,7 +659,7 @@ impl WorldRenderer {
           .get_member(ctx, "player")?
           .get_member(ctx, "gun")
           .filter(|g| g.address != 0)?;
-        let xf = |name: &str| read_as_transform(ctx, &gun.get_member(ctx, name)?);
+        let xf = |name: &str| read_transform_member(ctx, &gun, name);
         Some(shot_path::ShotInputs {
           gun_world: xf("gunWorldXf")?,
           beam_local: xf("beamLocalXf")?,

@@ -15,7 +15,7 @@ use crate::mem::dolphin_memory::DolphinMemoryAccess;
 use crate::mem::game_memory::GameMemory;
 use crate::mem::game_version::GameVersion;
 use crate::mem::globals::{get_state_manager, get_tweak_player};
-use crate::mem::math_utils::{read_as_transform, read_as_vec3};
+use crate::mem::math_utils::{read_as_vec3, read_transform_member, read_vec3_member};
 use crate::structs::prime_structs::{GameInstance, GameStructs};
 #[cfg(target_os = "linux")]
 use dolphin_capture::linux::WatchpointDriver;
@@ -105,9 +105,9 @@ struct PlayerSample {
 
 impl PlayerSample {
   fn read(ctx: &Ctx, player: &GameInstance) -> Option<Self> {
-    let vec = |name: &str| read_as_vec3(ctx, &player.get_member(ctx, name)?);
+    let vec = |name: &str| read_vec3_member(ctx, player, name);
     Some(Self {
-      pos: read_as_transform(ctx, &player.get_member(ctx, "transform")?)?
+      pos: read_transform_member(ctx, player, "transform")?
         .w_axis
         .truncate(),
       vel: vec("velocity")?,
@@ -156,7 +156,7 @@ fn read_areas(ctx: &Ctx) -> Vec<Area> {
       .map(|c| c as i32);
     let bounds = |name: &str| {
       let aabb = area.get_member(ctx, "aabb")?;
-      read_as_vec3(ctx, &aabb.get_member(ctx, name)?)
+      read_vec3_member(ctx, &aabb, name)
     };
     if let (Some(chain), Some(lo), Some(hi)) = (chain, bounds("min"), bounds("max")) {
       areas.push(Area { lo, hi, chain });

@@ -16,6 +16,14 @@ pub fn read_as_vec3(ctx: &Ctx, member: &GameInstance) -> Option<Vec3> {
   ))
 }
 
+pub fn read_vec3_member(ctx: &Ctx, parent: &GameInstance, name: &str) -> Option<Vec3> {
+  read_as_vec3(ctx, &parent.get_member(ctx, name)?)
+}
+
+pub fn read_transform_member(ctx: &Ctx, parent: &GameInstance, name: &str) -> Option<Mat4> {
+  read_as_transform(ctx, &parent.get_member(ctx, name)?)
+}
+
 /// `member["x" / "y" / "z" / "w"]` as four f32s, in `(x, y, z, w)` order
 pub fn read_as_quat(ctx: &Ctx, member: &GameInstance) -> Option<Quat> {
   Some(Quat::from_xyzw(

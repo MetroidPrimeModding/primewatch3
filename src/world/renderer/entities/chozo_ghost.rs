@@ -4,7 +4,7 @@ use glam::Mat4;
 
 use crate::ctx::Ctx;
 use crate::mem::game_object_utils::TUniqueID;
-use crate::mem::math_utils::read_as_transform;
+use crate::mem::math_utils::read_transform_member;
 use crate::structs::prime_structs::GameInstance;
 
 use super::super::WorldRenderer;
@@ -21,10 +21,8 @@ impl WorldRenderer {
   ) {
     self.draw_ai(ctx, entity, is_highlighted);
 
-    let Some(ghost_pos) = entity
-      .get_member(ctx, "transform")
-      .and_then(|m| read_as_transform(ctx, &m))
-      .map(|tf| tf.w_axis.truncate())
+    let Some(ghost_pos) =
+      read_transform_member(ctx, entity, "transform").map(|tf| tf.w_axis.truncate())
     else {
       return;
     };
@@ -36,10 +34,8 @@ impl WorldRenderer {
     };
     let cover_id = cover_id & 0x3FF;
     if let Some(cover) = objects.get(&cover_id) {
-      let Some(cover_pos) = cover
-        .get_member(ctx, "transform")
-        .and_then(|m| read_as_transform(ctx, &m))
-        .map(|tf| tf.w_axis.truncate())
+      let Some(cover_pos) =
+        read_transform_member(ctx, cover, "transform").map(|tf| tf.w_axis.truncate())
       else {
         return;
       };

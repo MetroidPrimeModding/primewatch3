@@ -26,8 +26,7 @@ use glam::{Mat4, Vec2, Vec3};
 
 use crate::ctx::Ctx;
 use crate::mem::game_object_utils::TUniqueID;
-use crate::mem::math_utils::read_as_transform;
-use crate::mem::math_utils::read_as_vec3;
+use crate::mem::math_utils::{read_as_vec3, read_transform_member};
 use crate::structs::prime_structs::GameInstance;
 
 use super::WorldRenderer;
@@ -176,9 +175,7 @@ impl WorldRenderer {
   /// Project the entity's transform translation to screen pixels, then flip Y for
   /// the top-left-origin overlay space.
   fn screenspace_pos_for_actor(&self, ctx: &Ctx, entity: &GameInstance) -> Option<Vec2> {
-    let transform = entity
-      .get_member(ctx, "transform")
-      .and_then(|m| read_as_transform(ctx, &m))?;
+    let transform = read_transform_member(ctx, entity, "transform")?;
     let pos = transform.w_axis.truncate();
     let s = super::camera::project(pos, self.cam_view, self.cam_projection, self.cam_viewport)?;
     Some(Vec2::new(s.x, self.cam_viewport[3] - s.y))
@@ -190,9 +187,7 @@ impl WorldRenderer {
   /// `baseBoundingBox` -> `renderBounds` ladder (the last one is `pos`-relative
   /// asymmetry).
   fn screenspace_pos_for_physics_actor(&self, ctx: &Ctx, entity: &GameInstance) -> Option<Vec2> {
-    let transform = entity
-      .get_member(ctx, "transform")
-      .and_then(|m| read_as_transform(ctx, &m))?;
+    let transform = read_transform_member(ctx, entity, "transform")?;
     let pos = transform.w_axis.truncate();
 
     let mut min = read_vec3_at(ctx, entity, &["collisionPrimitive", "aabb", "min"])?;

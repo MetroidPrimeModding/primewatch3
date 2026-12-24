@@ -74,8 +74,7 @@ use glam::Vec3;
 
 use crate::ctx::Ctx;
 use crate::mem::globals::get_state_manager;
-use crate::mem::math_utils::{read_as_transform, read_as_vec3};
-use crate::structs::prime_structs::GameInstance;
+use crate::mem::math_utils::{read_transform_member, read_vec3_member};
 use crate::world::bvh::Aabb;
 use crate::world::collision_mesh::{CMaterialList, CollisionMesh};
 use crate::world::ray_trace::{MaterialFilter, Ray, raycast_world};
@@ -583,10 +582,6 @@ pub fn predict_reposition<'a>(
 
 // --- live reader --------------------------------------------------------------
 
-fn read_vec3_member(ctx: &Ctx, parent: &GameInstance, name: &str) -> Option<Vec3> {
-  read_as_vec3(ctx, &parent.get_member(ctx, name)?)
-}
-
 /// `EPlayerMorphBallState::Morphed`.
 const MORPH_STATE_MORPHED: u32 = 1;
 /// `CPlayer.cpp:1836` expands the collision box by this on every side before the
@@ -607,7 +602,7 @@ pub fn predict_reposition_from_live<'a>(
 ) -> Option<RepositionPrediction> {
   let player = get_state_manager(ctx)?.get_member(ctx, "player")?;
 
-  let player_pos = read_as_transform(ctx, &player.get_member(ctx, "transform")?)?
+  let player_pos = read_transform_member(ctx, &player, "transform")?
     .w_axis
     .truncate();
   let prim_offset = read_vec3_member(ctx, &player, "primitiveOffset").unwrap_or(Vec3::ZERO);
@@ -683,6 +678,7 @@ pub fn predict_reposition_from_live<'a>(
 mod tests {
   use super::*;
   use crate::mem::game_version::GameVersion;
+  use crate::mem::math_utils::read_as_transform;
   use crate::test_support::{load_defs, load_mem1};
 
   fn tri(a: [f32; 3], b: [f32; 3], c: [f32; 3]) -> [Vec3; 3] {
