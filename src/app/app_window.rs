@@ -18,15 +18,15 @@ use crate::mem::resource_names::ResourceNameDisplay;
 use crate::ui_state;
 use crate::world::renderer::{TrailColorMode, VelocityDisplay};
 
+use super::Panels;
 use super::icons;
 use super::input::WorldViewInput;
-use super::menu_action::{MenuAction, apply_menu_action};
-use super::objects_window::render_objects_window;
-use super::patterned_window::render_patterned_window;
-use super::playback::live_bar;
+use super::menu_action::MenuAction;
+use super::patterned_window::{self, render_patterned_window};
+use super::playback::{Playback, Update, live_bar};
 use super::raw_data_view::render_raw_data_view;
 use super::scripting::{AnchorAlign, CustomInspectorRow, WindowAnchor};
-use super::{DEFS_DIR, FrameState};
+use super::session::{DEFS_DIR, Session};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default, serde::Serialize, serde::Deserialize)]
 pub(crate) enum FrameLimit {
@@ -243,9 +243,41 @@ impl AppWindow {
     self.window.request_redraw();
   }
 
+  /// Brings the world view and timeline into line with what is being played back, and loads its
+  /// current frame into memory.
+  pub(super) fn show_playback(&mut self, session: &mut Session) {
+    // A recording in progress has no timeline yet.
+    let finished = session.playback.as_ref().filter(|pb| !pb.is_growing());
+    self
+      .world
+      .sync_timeline(finished.map(Playback::path), &mut session.toasts);
+    if let Some(pb) = finished {
+      self.world.apply_timeline(pb.position());
+    }
+    if self.world.set_scrubbing(session.playback.is_some()) {
+      patterned_window::clear_history(&self.egui_ctx);
+    }
+    if let Some(playback) = &mut session.playback {
+      match playback.load(&mut session.mem.data[..]) {
+        Ok(update @ (Update::Opened | Update::Jumped)) => {
+          // The trail otherwise sorts itself out by in-game time.
+          if update == Update::Opened {
+            self.world.clear_position_trail();
+          }
+          // Built up from consecutive frames.
+          patterned_window::clear_history(&self.egui_ctx);
+        }
+        Ok(_) => {}
+        Err(e) => session
+          .toasts
+          .error(format!("Failed to read recording: {e}")),
+      }
+    }
+  }
+
   /// One frame: build the egui UI, render the 3D world, clear to black, paint
-  /// egui. `fs` carries the game/UI state owned by [`super::App`].
-  pub(super) fn render(&mut self, fs: &mut FrameState) {
+  /// egui.
+  pub(super) fn render(&mut self, session: &mut Session, panels: &mut Panels) {
     let frame_start = Instant::now();
     if let Some(interval) = self.frame_limit.interval() {
       // Anchor to the previous deadline to avoid drift, but don't try to catch up after a stall.
@@ -319,7 +351,7 @@ impl AppWindow {
     // Must be `run_ui`: `begin_pass`/`end_pass` skip egui's plugin pass hooks,
     // which leaves label text selection stuck in drag mode after a click.
     let mut full_output = egui_ctx.run_ui(raw_input, |_| {
-      self.build_ui(&egui_ctx, world_texture, fs, &mut ui_results)
+      self.build_ui(&egui_ctx, world_texture, session, panels, &mut ui_results)
     });
     let UiResults {
       menu_actions,
@@ -398,7 +430,7 @@ impl AppWindow {
 
     // Apply the menu actions collected during the egui pass
     for action in menu_actions {
-      apply_menu_action(action, fs);
+      session.apply(action);
     }
 
     // Resize the offscreen target to match the "World" panel for the next frame
@@ -418,12 +450,13 @@ impl AppWindow {
     &mut self,
     egui_ctx: &egui::Context,
     world_texture: egui::TextureId,
-    fs: &mut FrameState,
+    session: &mut Session,
+    panels: &mut Panels,
     results: &mut UiResults,
   ) {
-    let defs_loaded = *fs.defs_loaded;
+    let defs_loaded = session.defs_loaded;
     let ctx = if defs_loaded {
-      Some(Ctx::new(&*fs.structs, &*fs.mem, fs.version))
+      Some(Ctx::new(&session.structs, &session.mem, session.version))
     } else {
       None
     };
@@ -439,9 +472,9 @@ impl AppWindow {
         .show(egui_ctx, |ui| {
           egui::Frame::menu(ui.style()).show(ui, |ui| {
             egui::MenuBar::new().ui(ui, |ui| {
-              let attached = fs.reader.as_ref().map_or(-1, |r| r.pid());
+              let attached = session.reader.as_ref().map_or(-1, |r| r.pid());
 
-              let source_title = match (fs.reader.as_ref(), fs.playback.as_ref()) {
+              let source_title = match (session.reader.as_ref(), session.playback.as_ref()) {
                 (Some(_), Some(_)) => format!("Attached ({attached}, rewound)"),
                 (Some(r), _) if r.is_synced() => format!("Attached ({attached}, frame sync)"),
                 (Some(_), _) => format!("Attached ({attached}, polling)"),
@@ -454,25 +487,25 @@ impl AppWindow {
                     results.menu_actions.push(MenuAction::RefreshPids);
                   }
                   ui.separator();
-                  for pid in fs.pids.iter() {
+                  for pid in session.pids.iter() {
                     if ui.button(format!("{pid}")).clicked() {
                       results.menu_actions.push(MenuAction::Attach(pid.as_u32()));
                     }
                   }
                 });
-                let (open, close) = match (fs.reader.as_ref(), fs.playback.as_ref()) {
+                let (open, close) = match (session.reader.as_ref(), session.playback.as_ref()) {
                   (None, Some(_)) => (true, "Close recording"),
                   _ => (attached > 0, "Detach"),
                 };
                 if ui.add_enabled(open, egui::Button::new(close)).clicked() {
                   results.menu_actions.push(MenuAction::Detach);
                 }
-                let recording = fs.reader.as_ref().and_then(LiveReader::recording);
+                let recording = session.reader.as_ref().and_then(LiveReader::recording);
                 let (label, action) = match recording {
                   Some(_) => ("⏹ Stop recording", MenuAction::StopRecording),
                   None => ("⏺ Record…", MenuAction::StartRecording),
                 };
-                let record = ui.add_enabled(fs.reader.is_some(), egui::Button::new(label));
+                let record = ui.add_enabled(session.reader.is_some(), egui::Button::new(label));
                 if record.clicked() {
                   results.menu_actions.push(action);
                 }
@@ -481,11 +514,11 @@ impl AppWindow {
                 }
                 ui.separator();
                 ui.menu_button("Game version", |ui| {
-                  let auto = match fs.detected_version {
+                  let auto = match session.detected_version {
                     Some(v) => format!("Auto: {v}"),
-                    None => format!("Auto: not detected, using {}", fs.version),
+                    None => format!("Auto: not detected, using {}", session.version),
                   };
-                  ui.radio_value(fs.version_override, None, auto);
+                  ui.radio_value(&mut session.version_override, None, auto);
                   ui.separator();
                   for v in GameVersion::ALL {
                     let label = if v.is_supported(Path::new(DEFS_DIR)) {
@@ -493,12 +526,12 @@ impl AppWindow {
                     } else {
                       format!("{v} - no layouts")
                     };
-                    ui.radio_value(fs.version_override, Some(v), label);
+                    ui.radio_value(&mut session.version_override, Some(v), label);
                   }
                 });
               });
 
-              let has_timeline = fs.playback.as_ref().is_some_and(|pb| !pb.is_growing());
+              let has_timeline = session.playback.as_ref().is_some_and(|pb| !pb.is_growing());
               ui.menu_button("View", |ui| self.world.render_view_menu(ui));
 
               ui.menu_button("Overlays", |ui| {
@@ -550,11 +583,11 @@ impl AppWindow {
               });
 
               ui.menu_button("Windows", |ui| {
-                ui.checkbox(fs.show_globals_window, "Globals");
-                ui.checkbox(fs.show_objects_window, "Objects");
-                ui.checkbox(fs.show_raw_data_view, "Raw Data View");
-                ui.checkbox(fs.show_patterned_window, "Patterned AI States");
-                ui.checkbox(&mut fs.scripts.show_window, "Scripting");
+                ui.checkbox(&mut panels.show_globals, "Globals");
+                ui.checkbox(&mut panels.objects.open, "Objects");
+                ui.checkbox(&mut panels.show_raw_data, "Raw Data View");
+                ui.checkbox(&mut panels.show_patterned, "Patterned AI States");
+                ui.checkbox(&mut session.scripts.show_window, "Scripting");
                 ui.add_enabled(
                   has_timeline,
                   egui::Checkbox::new(&mut self.world.settings.show_timeline, "Camera Timeline"),
@@ -573,7 +606,7 @@ impl AppWindow {
                   }
                 });
                 ui.checkbox(
-                  &mut fs.inspector.exact_values,
+                  &mut panels.inspector.exact_values,
                   "Show exact floating point values",
                 );
                 ui.separator();
@@ -585,10 +618,10 @@ impl AppWindow {
                 }
               });
 
-              let version = match (*fs.version_override, fs.detected_version) {
+              let version = match (session.version_override, session.detected_version) {
                 (Some(v), _) => format!("{} (override)", v.id()),
                 (None, Some(v)) => v.id().to_string(),
-                (None, None) => format!("{}?", fs.version.id()),
+                (None, None) => format!("{}?", session.version.id()),
               };
               // FPS counter, pinned to the end of the toolbar.
               ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
@@ -614,14 +647,14 @@ impl AppWindow {
 
     // Not mid-drag, which would write on every frame of it.
     if !egui_ctx.input(|i| i.pointer.any_down()) {
-      self.world.autosave_timeline(fs.toasts);
+      self.world.autosave_timeline(&mut session.toasts);
     }
 
     // --- NOT LOADED error panel -------------------------------------
     //
     // Only shown while defs are missing — it's a blocking error with a Reload
     // action. The former loaded-state "Prime Watch" window was pure noise; the
-    // "Loaded N structs" confirmation is a toast now (`App::new` / `ReloadDefs`).
+    // "Loaded N structs" confirmation is a toast now (`Session::new` / `ReloadDefs`).
     if !defs_loaded {
       egui::Window::new("NOT LOADED")
         .resizable(false)
@@ -630,7 +663,7 @@ impl AppWindow {
           ui.label("Script definitions are not currently loaded.");
           ui.label("These are required to function.");
           ui.label("Current error:");
-          ui.label(fs.status_text.as_str());
+          ui.label(session.defs_status.as_str());
           if ui.button("Reload").clicked() {
             results.menu_actions.push(MenuAction::ReloadDefs);
           }
@@ -708,7 +741,7 @@ impl AppWindow {
 
     // --- globals inspector --------------- -------------------------
     if let Some(ctx) = ctx.as_ref() {
-      let mut globals_open = *fs.show_globals_window;
+      let mut globals_open = panels.show_globals;
       egui::Window::new("globals")
         .open(&mut globals_open)
         .show(egui_ctx, |ui| {
@@ -716,53 +749,50 @@ impl AppWindow {
             .auto_shrink([false, true])
             .show(ui, |ui| {
               if let Some(sm) = get_state_manager(ctx) {
-                fs.inspector.render(ui, ctx, "g_stateManager", &sm, true);
+                panels
+                  .inspector
+                  .render(ui, ctx, "g_stateManager", &sm, true);
               }
               if let Some(main) = get_main(ctx) {
-                fs.inspector.render(ui, ctx, "g_main", &main, true);
+                panels.inspector.render(ui, ctx, "g_main", &main, true);
               }
               if let Some(mc) = get_memory_card(ctx) {
-                fs.inspector.render(ui, ctx, "gp_MemoryCard", &mc, true);
+                panels.inspector.render(ui, ctx, "gp_MemoryCard", &mc, true);
               }
               if let Some(tp) = get_tweak_player(ctx) {
-                fs.inspector.render(ui, ctx, "gp_TweakPlayer", &tp, true);
+                panels
+                  .inspector
+                  .render(ui, ctx, "gp_TweakPlayer", &tp, true);
               }
             });
         });
-      *fs.show_globals_window = globals_open;
+      panels.show_globals = globals_open;
 
       // --- Objects window + per-editor-ID watch windows --------------
-      render_objects_window(
-        egui_ctx,
-        ctx,
-        &*fs.inspector,
-        fs.objects,
-        &mut *fs.editor_ids_to_watch,
-        &mut *fs.show_active_in_table_only,
-        &mut *fs.show_objects_window,
-        &mut *fs.table_hovered_uid,
-        &mut *fs.object_filter,
-        &mut *fs.unknown_vtables,
-      );
+      panels
+        .objects
+        .render(egui_ctx, ctx, &panels.inspector, &session.objects);
 
-      if *fs.show_patterned_window {
-        render_patterned_window(egui_ctx, ctx, fs.objects, &mut *fs.show_patterned_window);
+      if panels.show_patterned {
+        render_patterned_window(egui_ctx, ctx, &session.objects, &mut panels.show_patterned);
       }
     }
 
     // --- Raw Data View --------------------------------------------
-    if *fs.show_raw_data_view {
+    if panels.show_raw_data {
       let mut open = true;
       egui::Window::new("Raw view")
         .open(&mut open)
-        .show(egui_ctx, |ui| render_raw_data_view(ui, &fs.mem.data[..]));
+        .show(egui_ctx, |ui| {
+          render_raw_data_view(ui, &session.mem.data[..])
+        });
       if !open {
-        *fs.show_raw_data_view = false;
+        panels.show_raw_data = false;
       }
     }
 
     // --- Scripting: management window + the windows scripts built this frame ---
-    if fs.scripts.show_window {
+    if session.scripts.show_window {
       let mut open = true;
       egui::Window::new("Scripting")
         .open(&mut open)
@@ -771,16 +801,16 @@ impl AppWindow {
             if ui.button("Reload").clicked() {
               results.menu_actions.push(MenuAction::ReloadScripts);
             }
-            ui.label(format!("dir: {}", fs.scripts.dir_display()));
+            ui.label(format!("dir: {}", session.scripts.dir_display()));
           });
-          if let Some(err) = fs.scripts.scan_error.as_ref() {
+          if let Some(err) = session.scripts.scan_error.as_ref() {
             ui.colored_label(egui::Color32::RED, err);
           }
-          if fs.scripts.entries.is_empty() {
+          if session.scripts.entries.is_empty() {
             ui.label("No .rhai scripts found.");
           }
           let mut enabled_changed = false;
-          for script in fs.scripts.entries.iter_mut() {
+          for script in session.scripts.entries.iter_mut() {
             ui.separator();
             if ui
               .checkbox(&mut script.enabled, &script.name)
@@ -800,16 +830,16 @@ impl AppWindow {
             }
           }
           if enabled_changed {
-            fs.scripts.persist_enabled();
+            session.scripts.persist_enabled();
           }
         });
       if !open {
-        fs.scripts.show_window = false;
+        session.scripts.show_window = false;
       }
     }
 
     if let Some(ctx) = ctx.as_ref() {
-      for (i, sw) in fs.script_windows.iter().enumerate() {
+      for (i, sw) in session.script_windows.iter().enumerate() {
         let mut window = egui::Window::new(&sw.title)
           .id(egui::Id::unique(("script_window", i, sw.title.as_str())))
           .title_bar(sw.title_bar);
@@ -826,7 +856,7 @@ impl AppWindow {
               for row in &sw.rows {
                 match row {
                   CustomInspectorRow::Instance { label, instance } => {
-                    fs.inspector.render(ui, ctx, label, instance, true);
+                    panels.inspector.render(ui, ctx, label, instance, true);
                   }
                   CustomInspectorRow::Text(text) => {
                     ui.label(text);
@@ -845,30 +875,30 @@ impl AppWindow {
         .show(egui_ctx, |ui| {
           self
             .world
-            .render_status_windows(ctx, ui, fs.inspector.exact_values);
+            .render_status_windows(ctx, ui, panels.inspector.exact_values);
         });
     }
 
-    if let Some(playback) = fs.playback.as_mut() {
+    if let Some(playback) = session.playback.as_mut() {
       let world = &mut self.world;
       let mut show_timeline = world.settings.show_timeline;
       if playback.seek_bar(
         egui_ctx,
-        fs.reader.is_some(),
+        session.reader.is_some(),
         &mut show_timeline,
         |ui, frame, last| world.render_timeline(ui, frame, last),
       ) {
         results.menu_actions.push(MenuAction::GoLive);
       }
       self.world.settings.show_timeline = show_timeline;
-    } else if let Some((_, recorded)) = fs.reader.as_ref().and_then(LiveReader::recording)
+    } else if let Some((_, recorded)) = session.reader.as_ref().and_then(LiveReader::recording)
       && let Some(frame) = live_bar(egui_ctx, recorded)
     {
       results.menu_actions.push(MenuAction::Rewind(frame));
     }
 
     // Ephemeral notifications, on top of everything else.
-    fs.toasts.ui(egui_ctx);
+    session.toasts.ui(egui_ctx);
   }
 }
 
