@@ -368,25 +368,36 @@ impl Inspector {
   fn render_vector(&self, ui: &mut egui::Ui, ctx: &Ctx, name: &str, inst: &GameInstance) {
     let resp = egui::CollapsingHeader::new(name)
       .id_salt((name, inst.address))
-      .show(ui, |ui| {
-        let count = inst.member(ctx, "count").read_u32(ctx).unwrap_or(0);
-        let capacity = inst.member(ctx, "capacity").read_u32(ctx).unwrap_or(0);
-        ui.label(format!("size: {count} max size: {capacity}"));
-
-        let id = ui.make_persistent_id((inst.address, "vec_index"));
-        let mut index: i32 = ui.ctx().data_mut(|d| d.get_temp(id).unwrap_or(0));
-        // Clamp to a sane i32; a garbage `count` must not make `min > max` (panics).
-        let max_index = count.saturating_sub(1).min(i32::MAX as u32) as i32;
-        ui.add(egui::DragValue::new(&mut index).range(0..=max_index));
-        index = index.clamp(0, max_index);
-        ui.ctx().data_mut(|d| d.insert_temp(id, index));
-
-        // `first` auto-derefs to element 0; stride by the element type's size.
-        let first = inst.member(ctx, "first");
-        let element = first.element(ctx, index as u32);
-        self.render(ui, ctx, &index.to_string(), &element, false);
-      });
+      .show(ui, |ui| self.render_vector_body(ui, ctx, inst));
     resp.header_response.on_hover_text(hover_text(inst));
+  }
+
+  fn render_vector_body(&self, ui: &mut egui::Ui, ctx: &Ctx, inst: &GameInstance) {
+    let read = |member| {
+      inst
+        .get_member(ctx, member)
+        .and_then(|m| m.read_u32(ctx))
+        .unwrap_or(0)
+    };
+    let count = read("count");
+    let capacity = read("capacity");
+    ui.label(format!("size: {count} max size: {capacity}"));
+
+    let id = ui.make_persistent_id((inst.address, "vec_index"));
+    let mut index: i32 = ui.ctx().data_mut(|d| d.get_temp(id).unwrap_or(0));
+    // Clamp to a sane i32; a garbage `count` must not make `min > max` (panics).
+    let max_index = count.saturating_sub(1).min(i32::MAX as u32) as i32;
+    ui.add(egui::DragValue::new(&mut index).range(0..=max_index));
+    index = index.clamp(0, max_index);
+    ui.ctx().data_mut(|d| d.insert_temp(id, index));
+
+    // `first` auto-derefs to element 0; stride by the element type's size.
+    let Some(first) = inst.get_member(ctx, "first") else {
+      ui.label("unreadable");
+      return;
+    };
+    let element = first.element(ctx, index as u32);
+    self.render(ui, ctx, &index.to_string(), &element, false);
   }
 
   fn render_vec3(&self, ui: &mut egui::Ui, ctx: &Ctx, name: &str, inst: &GameInstance) {
@@ -652,5 +663,20 @@ mod tests {
       .get_member(&ctx, "buf")
       .unwrap();
     assert_eq!(hover_text(&child), "*u8[4] 0x80001000");
+  }
+
+  #[test]
+  fn vector_outside_the_snapshot_does_not_panic() {
+    let mut structs = GameStructs::new_empty();
+    structs
+      .load_from_dir(
+        concat!(env!("CARGO_MANIFEST_DIR"), "/prime_defs"),
+        GameVersion::default(),
+      )
+      .expect("load prime_defs");
+    let mem = GameMemory::new();
+    let ctx = Ctx::new(&structs, &mem, GameVersion::default());
+    let vector = GameInstance::new(0x9900_0000, "rstl::vector<CAABB>".to_string());
+    egui::__run_test_ui(|ui| Inspector::new().render_vector_body(ui, &ctx, &vector));
   }
 }
