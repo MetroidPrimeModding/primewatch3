@@ -12,13 +12,16 @@
 //!   [`camera::compute_camera`]).
 //!
 //! Split across submodules: [`types`] (plain data/config), [`camera`] (pure
-//! camera math), [`entities`] (dispatch + the per-class `draw_*`
-//! functions), [`gpu`] (offscreen targets, the collision-mesh cache, the render
-//! pass), and [`ui`] (the egui status windows / menu bar / camera controls).
+//! camera math), [`live_state`] (player / game-camera reads), [`entities`]
+//! (dispatch + the per-class `draw_*` functions), [`overlays`] (predictions,
+//! trail, ghosts), [`gpu`] (offscreen targets, the collision-mesh cache, the
+//! render pass), and [`ui`] (the egui status windows / menu bar / camera controls).
 
 mod camera;
 mod entities;
 mod gpu;
+mod live_state;
+mod overlays;
 mod shadow;
 mod shot_path;
 pub mod trail;
@@ -26,22 +29,19 @@ mod ui;
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 
-use glam::{Mat4, Vec2, Vec3, Vec4};
+use glam::{Mat4, Vec2, Vec3};
 
 use crate::ctx::Ctx;
 use crate::gl::mesh::DynamicMesh;
 use crate::gl::shader::WorldPipelines;
-use crate::gl::{WORLD_COLOR_FORMAT, WORLD_DEPTH_FORMAT, shapes};
-use crate::mem::game_object_utils::{TUniqueID, get_object_by_entity_id};
-use crate::mem::globals::{get_game_state, get_state_manager};
-use crate::mem::math_utils::{read_as_quat, read_transform_member, read_vec3_member};
+use crate::gl::{WORLD_COLOR_FORMAT, WORLD_DEPTH_FORMAT};
+use crate::mem::game_object_utils::TUniqueID;
 use crate::mem::resource_names::ResourceNames;
 use crate::structs::prime_structs::GameInstance;
 use crate::world::ball_camera_failsafe::{FailsafePrediction, predict_failsafe_from_live};
 use crate::world::bvh::Aabb;
 use crate::world::collision_failsafe::{
-  RepositionOutcome, RepositionPrediction, RepositionPrim, RepositionPrimSource,
-  predict_reposition_from_live,
+  RepositionPrediction, RepositionPrimSource, predict_reposition_from_live,
 };
 use crate::world::collision_mesh::CollisionMesh;
 use crate::world::ray_trace::{self, Ray, raycast_mesh};
@@ -56,9 +56,6 @@ mod timeline;
 mod timeline_settings;
 mod timeline_ui;
 mod types;
-
-/// How far (world units) the shot-path line extends when it hits nothing.
-const SHOT_PATH_LENGTH: f32 = 60.0;
 
 /// Positions within this distance (world units) are treated as "the same"
 /// when checking whether the live `player` pose and the `lastNonCollidingState`
@@ -395,7 +392,38 @@ impl WorldRenderer {
   ) {
     self.clear_text_overlays();
     self.update_areas(ctx);
+    self.move_camera(input);
+    self.read_live_state(ctx);
+    self.update_camera(viewport_size);
 
+    self.hovered_tri = if self.settings.tri_picker_enabled {
+      self.pick_hovered_tri(input.hover_pos)
+    } else {
+      None
+    };
+    self.queue_screen_overlays();
+    self.morphball_failsafe = self.predict_morphball_failsafe(ctx);
+    self.reposition_failsafe = self
+      .settings
+      .reposition_failsafe_enabled
+      .then(|| self.predict_reposition_failsafe(ctx, RepositionPrimSource::Live))
+      .flatten();
+    self.reposition_failsafe_morph = (self.settings.reposition_failsafe_enabled
+      && !self.player.is_morphed)
+      .then(|| self.predict_reposition_failsafe(ctx, RepositionPrimSource::MorphBall))
+      .flatten();
+
+    self.render_buff.clear();
+    self.translucent_render_buff.clear();
+    self.player_render_buff.clear();
+    self.player_translucent_render_buff.clear();
+    self.draw_line_overlays();
+    self.render_entities(ctx, objects, highlighted);
+    self.draw_player_ghosts();
+  }
+
+  /// Applies a mode switch made since the last frame, then the mouse and key input.
+  fn move_camera(&mut self, input: &WorldInput) {
     if self.settings.camera_mode != self.prev_camera_mode {
       camera::preserve_eye_on_mode_switch(
         self.prev_camera_mode,
@@ -418,169 +446,10 @@ impl WorldRenderer {
     let lim = std::f32::consts::FRAC_PI_2 - 0.1;
     self.pitch = self.pitch.clamp(-lim, lim);
     self.distance = self.distance.clamp(1.0, 100.0);
+  }
 
+  fn update_camera(&mut self, viewport_size: (u32, u32)) {
     self.aspect = viewport_size.0 as f32 / viewport_size.1.max(1) as f32;
-
-    // --- player reads (keep last good value on a `None`) ---
-    let sm = get_state_manager(ctx);
-    if let Some(player) = sm.as_ref().and_then(|sm| sm.get_member(ctx, "player")) {
-      if let Some(tf) = read_transform_member(ctx, &player, "transform") {
-        self.player.position = tf.w_axis.truncate();
-      }
-      if let Some(v) = read_vec3_member(ctx, &player, "velocity") {
-        self.player.velocity = v;
-      }
-      self.player_movement_state = player
-        .get_member(ctx, "movementState")
-        .and_then(|m| m.read_u32(ctx))
-        .and_then(trail::MovementState::from_raw);
-      if let Some(lncs) = player.get_member(ctx, "lastNonCollidingState") {
-        if let Some(v) = read_vec3_member(ctx, &lncs, "translation") {
-          self.last_known_non_colliding_pos = v;
-          self.last_non_colliding.position = v;
-        }
-        if let Some(q) = lncs
-          .get_member(ctx, "orientation")
-          .and_then(|m| read_as_quat(ctx, &m))
-        {
-          self.last_non_colliding.orientation = q;
-        }
-        let mass = player
-          .get_member(ctx, "mass")
-          .and_then(|m| m.read_f32(ctx))
-          .filter(|m| *m > 0.0);
-        if let Some(momentum) = read_vec3_member(ctx, &lncs, "momentum")
-          && let Some(mass) = mass
-        {
-          self.last_non_colliding.velocity = momentum / mass;
-        }
-      }
-      if let Some(v) = read_vec3_member(ctx, &player, "lookDir") {
-        self.player_look_vec = v;
-      }
-      if let Some(q) = player
-        .get_member(ctx, "orientation")
-        .and_then(|m| read_as_quat(ctx, &m))
-      {
-        self.player.orientation = q;
-      }
-      if let Some(morph) = player
-        .get_member(ctx, "morphState")
-        .and_then(|m| m.read_u32(ctx))
-      {
-        self.player.is_morphed = morph == 1; // EPlayerMorphBallState::Morphed
-      }
-      self.last_non_colliding.is_morphed = self.player.is_morphed;
-    }
-
-    // A one-frame difference is far more likely to be a memory read caught
-    // mid-frame than a real divergence, so gate the live ghost's visibility
-    // on the difference persisting for a few frames.
-    if self
-      .player
-      .position
-      .distance(self.last_non_colliding.position)
-      > PLAYER_DIVERGENCE_EPSILON
-    {
-      self.player_diverged_frames = self.player_diverged_frames.saturating_add(1);
-    } else {
-      self.player_diverged_frames = 0;
-    }
-
-    if let Some(igt) = get_game_state(ctx)
-      .and_then(|gs| gs.get_member(ctx, "playtime"))
-      .and_then(|m| m.read_f64(ctx))
-    {
-      self.igt = Some(igt);
-    }
-    if self.settings.position_trail_enabled {
-      if let (Some(igt), Some(state)) = (self.igt, self.player_movement_state) {
-        let position = self.player.position;
-        if self.scrubbing {
-          self.position_trail.record_scrubbing(igt, position, state);
-        } else {
-          self.position_trail.record(igt, position, state);
-        }
-      }
-    } else {
-      self.position_trail.clear();
-    }
-
-    // --- camera manager -> in-game camera (keep last good value on a `None`) ---
-    if let Some(cam_mgr) = sm
-      .as_ref()
-      .and_then(|sm| sm.get_member(ctx, "cameraManager"))
-      && let Some(cam_id) = cam_mgr
-        .get_member(ctx, "curCameraId")
-        .and_then(|m| m.read_u16(ctx))
-      && let Some(mut camera) = get_object_by_entity_id(ctx, cam_id)
-    {
-      camera.type_name = "CGameCamera".into();
-      if let Some(m) = read_transform_member(ctx, &camera, "transform") {
-        self.game_cam.transform = m;
-      }
-      if let Some(v) = camera.get_member(ctx, "fov").and_then(|m| m.read_f32(ctx)) {
-        self.game_cam.fov = v;
-      }
-      if let Some(v) = camera
-        .get_member(ctx, "znear")
-        .and_then(|m| m.read_f32(ctx))
-      {
-        self.game_cam.znear = v;
-      }
-      if let Some(v) = camera.get_member(ctx, "zfar").and_then(|m| m.read_f32(ctx)) {
-        self.game_cam.zfar = v;
-      }
-      if let Some(v) = camera
-        .get_member(ctx, "aspect")
-        .and_then(|m| m.read_f32(ctx))
-      {
-        self.game_cam.aspect = v;
-      }
-      // `perspectiveMatrix` (CGameCamera::xec_perspectiveMatrix) is a lazily
-      // refreshed cache, so the live field can sit at its constructor default
-      // (identity) indefinitely.
-      self.game_cam.perspective = camera::perspective(
-        self.game_cam.fov.to_radians(),
-        self.game_cam.aspect,
-        self.game_cam.znear,
-        self.game_cam.zfar,
-      );
-    }
-
-    self.shot_ray = None;
-    if self.settings.shot_path_enabled
-      && shot_path::supported(ctx.version)
-      && !self.player.is_morphed
-      && let Some(sm) = sm.as_ref()
-    {
-      let inputs = (|| {
-        let gun = sm
-          .get_member(ctx, "player")?
-          .get_member(ctx, "gun")
-          .filter(|g| g.address != 0)?;
-        let xf = |name: &str| read_transform_member(ctx, &gun, name);
-        Some(shot_path::ShotInputs {
-          gun_world: xf("gunWorldXf")?,
-          beam_local: xf("beamLocalXf")?,
-          elbow_world: xf("elbowWorldXf")?,
-          assist_aim: xf("assistAimXf")?,
-          point_blank: gun
-            .get_member(ctx, "pointBlankWorldSurface")?
-            .read_bool(ctx)?,
-          strike_cool_timer: gun.get_member(ctx, "gunStrikeCoolTimer")?.read_f32(ctx)?,
-          camera: self.game_cam.transform,
-          shake_offset: read_vec3_member(
-            ctx,
-            &sm.get_member(ctx, "cameraManager")?,
-            "shakeOffset",
-          )?,
-        })
-      })();
-      self.shot_ray = inputs.as_ref().and_then(shot_path::fire_ray);
-    }
-
-    // --- camera setup ---
     let params = camera::CameraParams {
       camera_mode: self.settings.camera_mode,
       orbit: self.settings.orbit_player_camera_origin,
@@ -608,199 +477,6 @@ impl WorldRenderer {
       viewport_size.0 as f32,
       viewport_size.1.max(1) as f32,
     ];
-
-    // --- hovered collision triangle (mouse pick) ---
-    self.hovered_tri = if self.settings.tri_picker_enabled {
-      self.pick_hovered_tri(input.hover_pos)
-    } else {
-      None
-    };
-    if let Some(verts) = self.hovered_tri.as_ref().map(|h| h.verts) {
-      for (i, v) in verts.iter().enumerate() {
-        if let Some(s) = self.screenspace_pos(*v) {
-          self.add_text_overlay(s, format!("p{i}"));
-        }
-      }
-    }
-    if self.settings.position_trail_enabled && self.settings.position_trail_icons {
-      for (pos, icon) in self.position_trail.transitions() {
-        if let Some(screen_pos) = self.screenspace_pos(pos) {
-          self.icon_overlays.push(IconOverlay { screen_pos, icon });
-        }
-      }
-    }
-    self.morphball_failsafe = self.predict_morphball_failsafe(ctx);
-    self.reposition_failsafe = self
-      .settings
-      .reposition_failsafe_enabled
-      .then(|| self.predict_reposition_failsafe(ctx, RepositionPrimSource::Live))
-      .flatten();
-    self.reposition_failsafe_morph = (self.settings.reposition_failsafe_enabled
-      && !self.player.is_morphed)
-      .then(|| self.predict_reposition_failsafe(ctx, RepositionPrimSource::MorphBall))
-      .flatten();
-
-    // --- CPU geometry into the immediate buffers ---
-    self.render_buff.clear();
-    self.translucent_render_buff.clear();
-    self.player_render_buff.clear();
-    self.player_translucent_render_buff.clear();
-
-    // In GameCam mode the view *is* the game camera, so the frustum lines sit exactly on
-    // the screen edge and flicker in and out. Skip them in that mode.
-    if self.settings.camera_mode != CameraMode::GameCam {
-      self.render_buff.set_transform(Mat4::IDENTITY);
-      self
-        .render_buff
-        .add_lines(&shapes::generate_camera_line_segments(
-          self.game_cam.perspective,
-          camera::game_cam_view(self.game_cam.transform).inverse(),
-          self.settings.cam_line_length,
-        ));
-    }
-
-    // Morph-ball failsafe pull-back spline: red when unmorphing here would trip
-    // the failsafe (cinematic skipped), green when clear.
-    if let Some(fs) = &self.morphball_failsafe {
-      let color = if fs.would_trigger {
-        [1.0, 0.25, 0.1, 1.0]
-      } else {
-        [0.2, 1.0, 0.35, 1.0]
-      };
-      let line = fs.spline_polyline(30);
-      self.render_buff.set_transform(Mat4::IDENTITY);
-      self.render_buff.set_color(color);
-      for seg in line.windows(2) {
-        self.render_buff.add_line(seg[0], seg[1]);
-      }
-      self.render_buff.set_color([1.0, 1.0, 1.0, 1.0]);
-    }
-
-    // Collision-reposition failsafe: every candidate offset the game's
-    // `FindNonIntersectingVector` would try, fanning out from the primitive
-    // centre. Green = the one it picks; red = path to it is blocked; yellow =
-    // path clear but the primitive is still stuck there; grey = outside the area.
-    if let Some(rf) = &self.reposition_failsafe {
-      self.render_buff.set_transform(Mat4::IDENTITY);
-      for a in &rf.attempts {
-        let color = if a.selected {
-          [0.15, 1.0, 0.25, 1.0]
-        } else if !a.in_area {
-          [0.4, 0.4, 0.4, 0.5]
-        } else if !a.ray_clear {
-          [1.0, 0.3, 0.2, 0.7]
-        } else if !a.prim_clear {
-          [1.0, 0.85, 0.2, 0.8]
-        } else {
-          [0.15, 1.0, 0.25, 1.0]
-        };
-        self.render_buff.set_color(color);
-        self.render_buff.add_line(rf.center, a.end_point);
-      }
-      self.render_buff.set_color([1.0, 1.0, 1.0, 1.0]);
-    }
-
-    if self.settings.position_trail_enabled {
-      self.render_buff.set_transform(Mat4::IDENTITY);
-      for (a, b, color) in self
-        .position_trail
-        .segments(self.settings.position_trail_color)
-      {
-        self.render_buff.set_color(color);
-        self.render_buff.add_line(a, b);
-      }
-      self.render_buff.set_color([1.0, 1.0, 1.0, 1.0]);
-    }
-
-    if let Some(shot) = self.shot_ray {
-      // The collision meshes stand in for what the projectile would hit; it
-      // doesn't model actors or the projectile-passthrough material.
-      let ray = Ray {
-        origin: shot.origin,
-        dir: shot.dir,
-      };
-      let mut end_t = SHOT_PATH_LENGTH;
-      for mesh in self.mesh_by_mrea.values() {
-        if let Some(hit) = raycast_mesh(
-          mesh,
-          ray,
-          end_t,
-          &ray_trace::pass_everything,
-          ray_trace::TriCull::None,
-        ) {
-          end_t = end_t.min(hit.t);
-        }
-      }
-      let color = match shot.source {
-        shot_path::AimSource::Assist => [0.2, 1.0, 0.3, 1.0],
-        shot_path::AimSource::GunAnimation => [1.0, 0.25, 0.2, 1.0],
-        shot_path::AimSource::PointBlank => [1.0, 0.85, 0.2, 1.0],
-      };
-      self.render_buff.set_transform(Mat4::IDENTITY);
-      self.render_buff.set_color(color);
-      self
-        .render_buff
-        .add_line(shot.origin, shot.origin + shot.dir * end_t);
-      self.render_buff.set_color([1.0, 1.0, 1.0, 1.0]);
-    }
-
-    // --- entities + player ---
-    self.render_entities(ctx, objects, highlighted);
-
-    // The "safe" pose (`lastNonCollidingState`) is the primary player ghost;
-    // the raw `transform` reads is only drawn alongside it once it's been
-    // meaningfully different for a few frames
-    let safe = self.last_non_colliding;
-    self.draw_player(&safe, Vec4::ONE);
-    if self.player_diverged_frames >= PLAYER_DIVERGENCE_FRAMES {
-      let live = self.player;
-      // orange: the live transform has diverged from the safe one
-      self.draw_player(&live, Vec4::new(1.0, 0.5, 0.0, 0.6));
-    }
-    let ghosts = self.player_ghosts;
-    for ghost in ghosts {
-      if ghost.enabled {
-        // teal
-        self.draw_player(&ghost, Vec4::new(0.0, 1.0, 1.0, 0.5));
-      }
-    }
-
-    // Where the reposition failsafe would drop the player, once it actually has
-    // something to escape from.
-    if let Some(rf) = &self.reposition_failsafe
-      && rf.is_stuck
-      && let Some(pos) = rf.resulting_pos
-    {
-      let mut ghost = self.player;
-      ghost.position = pos;
-      self.draw_player(&ghost, Vec4::new(0.15, 1.0, 0.3, 0.5));
-    }
-
-    // "If you morphed right here": draw the morph-ball collision sphere where
-    // `CGameCollision::CollisionFailsafe` would leave it. Purple = a clean
-    // reposition; orange = the game only gets there by leaking its ray test
-    // through a wall seam, so this warps you out of bounds.
-    if let Some(rf) = &self.reposition_failsafe_morph
-      && let RepositionPrim::Sphere { radius, .. } = rf.prim
-      && let Some(dest) = rf.destination_center()
-      && matches!(
-        rf.outcome(),
-        RepositionOutcome::Nudged | RepositionOutcome::SeamWarp
-      )
-    {
-      let (line_color, fill) = match rf.outcome() {
-        RepositionOutcome::SeamWarp => ([1.0, 0.55, 0.1, 1.0], Vec4::new(1.0, 0.55, 0.1, 0.35)),
-        _ => ([0.7, 0.3, 1.0, 1.0], Vec4::new(0.7, 0.3, 1.0, 0.35)),
-      };
-      self.translucent_render_buff.set_transform(Mat4::IDENTITY);
-      self
-        .translucent_render_buff
-        .add_tris(&shapes::generate_sphere(dest, radius, fill));
-      self.render_buff.set_transform(Mat4::IDENTITY);
-      self.render_buff.set_color(line_color);
-      self.render_buff.add_line(rf.center, dest);
-      self.render_buff.set_color([1.0, 1.0, 1.0, 1.0]);
-    }
   }
 
   /// Un-project `hover_px` into a world ray with the current camera and
