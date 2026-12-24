@@ -1,6 +1,6 @@
 //! GPU-facing plumbing: offscreen target creation, the `mesh_by_mrea` /
-//! `gpu_mesh_by_mrea` collision-mesh cache (`WorldRenderer::updateAreas`), and
-//! the render pass itself (`WorldRenderer::render`, minus `renderEntities`).
+//! `gpu_mesh_by_mrea` collision-mesh cache (`WorldRenderer::update_areas`), and
+//! the render pass itself (`WorldRenderer::render`).
 
 use glam::{Mat3, Mat4, Vec3, Vec4};
 
@@ -89,7 +89,7 @@ fn evict_unlisted(
 }
 
 impl WorldRenderer {
-  /// `WorldRenderer::updateAreas`.
+  /// Sync `mesh_by_mrea` with the areas currently in the world.
   pub(super) fn update_areas(&mut self, ctx: &Ctx) {
     let mut listed = Vec::new();
     for area in get_areas(ctx) {
@@ -114,8 +114,8 @@ impl WorldRenderer {
     evict_unlisted(&mut self.mesh_by_mrea, &listed);
   }
 
-  /// The GPU half of `WorldRenderer::render` (minus `renderEntities`). Adds one
-  /// render pass into the offscreen `(color, depth)` target.
+  /// The GPU half of a frame: adds one render pass into the offscreen
+  /// `(color, depth)` target.
   pub fn render(
     &mut self,
     device: &wgpu::Device,

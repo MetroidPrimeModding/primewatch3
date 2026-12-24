@@ -108,7 +108,7 @@ impl CMaterialList {
   pub const NO_PLAYER_COLLISION: CMaterialList = CMaterialList(1u64 << 58);
   pub const SIXTY_THREE: CMaterialList = CMaterialList(1u64 << 63);
 
-  /// Ports the C++ `!!(a & b)` idiom — is any bit of `flag` set in `self`?
+  /// Is any bit of `flag` set in `self`?
   pub fn contains(self, flag: CMaterialList) -> bool {
     (self.0 & flag.0) != 0
   }
@@ -410,10 +410,10 @@ impl CollisionMesh {
 }
 
 /// The game's standability tint for a collision surface, from its material
-/// flags and world-space normal — `WorldRenderer::loadMesh`'s colour ladder.
+/// flags and world-space normal.
 ///
-/// The redundant `|| normal.z > 0.85` on all three arms is a verbatim C++
-/// quirk: in practice only a `FLOOR` flag (or a steeply upward normal, which
+/// Because of the redundant `|| normal.z > 0.85` on all three arms, in
+/// practice only a `FLOOR` flag (or a steeply upward normal, which
 /// takes the first arm) ever leaves the default grey, so walls/ceilings show
 /// grey unless their flag is set.
 pub fn surface_color(flags: CMaterialList, normal: Vec3) -> [f32; 4] {
@@ -431,7 +431,7 @@ pub fn surface_color(flags: CMaterialList, normal: Vec3) -> [f32; 4] {
 /// Standability tint from an axis-aligned face normal alone, for geometry that
 /// carries no material flags (a `CPhysicsActor`'s AABox primitive).
 ///
-/// [`surface_color`] can't be used here: its verbatim `|| n.z > 0.85` quirk
+/// [`surface_color`] can't be used here: its `|| n.z > 0.85` clause
 /// makes the wall and ceiling arms unreachable without a flag, so every
 /// non-top face falls through to the near-black `0.2` default. This picks the
 /// same three tints geometrically instead, so side faces read as walls.
@@ -503,7 +503,7 @@ mod tests {
       surface_color(CMaterialList(0), Vec3::Z),
       [0.4, 0.6, 0.4, 1.0]
     );
-    // Flat normal, no flags -> default grey. The verbatim `|| n.z > 0.85` quirk
+    // Flat normal, no flags -> default grey. The `|| n.z > 0.85` clause
     // makes the WALL / CEILING arms unreachable without their flag.
     assert_eq!(
       surface_color(CMaterialList(0), Vec3::X),
@@ -631,7 +631,7 @@ mod tests {
     assert!(m.contains(CMaterialList::FLOOR));
     assert!(m.contains(CMaterialList::WALL));
     assert!(!m.contains(CMaterialList::CEILING));
-    // REDUNDANT_EDGE and FLIPPED_TRI alias 0x2000000, verbatim from C++.
+    // REDUNDANT_EDGE and FLIPPED_TRI alias 0x2000000.
     assert_eq!(
       CMaterialList::REDUNDANT_EDGE.0,
       CMaterialList::FLIPPED_TRI.0

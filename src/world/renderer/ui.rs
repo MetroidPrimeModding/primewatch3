@@ -314,8 +314,8 @@ pub(crate) fn render_view_menu_items(
   manual_camera_speed: &mut f32,
   show_exact_camera_controls: &mut bool,
 ) {
-  // Culling. Labels and value mapping are verbatim: "Show Front" selects `BACK`,
-  // "Show Back" selects `FRONT`.
+  // Culling. The labels name what stays visible, the values what gets culled:
+  // "Show Front" selects `Back`, "Show Back" selects `Front`.
   ui.menu_button("Culling", |ui| {
     ui.selectable_value(culling, CullType::Back, "Show Front");
     ui.selectable_value(culling, CullType::Front, "Show Back");
@@ -446,7 +446,7 @@ pub(crate) fn render_world_object_menu_items(
     ui.checkbox(&mut triggers.docks, "Docks");
   });
 
-  // Actors. `renderCollisionActors` is deliberately not exposed.
+  // Actors. Collision-actor rendering is deliberately not exposed.
   ui.menu_button("Actors", |ui| {
     ui.checkbox(&mut actors.render_projectiles, "Render projectiles");
     ui.checkbox(&mut actors.render_ai, "Render AI");

@@ -107,13 +107,9 @@ impl DolphinMemoryAccess {
   /// same size). Stores its base in `self.emu_ram_address_start` and returns
   /// `true` on success.
   ///
-  /// Deviations from C++:
-  /// - The original keeps scanning past MEM1 to set the `MEM2Present` flag; that
-  ///   flag is never read anywhere by the app, so we stop at the first valid
-  ///   MEM1 region and do not carry `MEM2Present`.
-  /// - `wsInfo.VirtualAttributes.Valid` is bit 0 of the bitfield union; this
-  ///   `windows` crate version generates no `.Valid()` accessor, so we mask
-  ///   `Flags & 1`.
+  /// `wsInfo.VirtualAttributes.Valid` is bit 0 of the bitfield union; this
+  /// `windows` crate version generates no `.Valid()` accessor, so we mask
+  /// `Flags & 1`.
   #[cfg(target_os = "windows")]
   fn get_emu_ram_address_start(&mut self) -> bool {
     use windows::Win32::Foundation::HANDLE;

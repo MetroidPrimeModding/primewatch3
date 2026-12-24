@@ -5,16 +5,14 @@
 //! the `mesh_by_mrea` collision-mesh cache + GPU upload, and the area-AABB /
 //! camera-frustum line overlays.
 //!
-//! Deviations from the C++ are called out at each site; the load-bearing ones:
+//! Load-bearing behaviours, explained at each site:
 //! - Camera reads keep the last good value on a `None` (mid-load) rather than
 //!   zeroing — a zeroed transform would snap the camera to the origin every load.
-//! - `fov` is passed to `perspective` unconverted, exactly as the C++ passes it
-//!   to `glm::perspective` (see [`camera::compute_camera`]).
-//! - `glm::decompose` -> `cam_eye = cam_view.inverse().w_axis` (only `cam_eye`
-//!   is consumed).
+//! - The game's `fov` is passed to `perspective` unconverted (see
+//!   [`camera::compute_camera`]).
 //!
 //! Split across submodules: [`types`] (plain data/config), [`camera`] (pure
-//! camera math), [`entities`] (`renderEntities` + the per-class `draw*`
+//! camera math), [`entities`] (dispatch + the per-class `draw_*`
 //! functions), [`gpu`] (offscreen targets, the collision-mesh cache, the render
 //! pass), and [`ui`] (the egui status windows / menu bar / camera controls).
 
@@ -330,7 +328,6 @@ impl WorldRenderer {
       color,
       depth,
       pipelines,
-      // mirrors `WorldRenderer::init`.
       render_buff: crate::gl::immediate::ImmediateModeBuffer::new(),
       translucent_render_buff: crate::gl::immediate::ImmediateModeBuffer::new(),
       player_render_buff: crate::gl::immediate::ImmediateModeBuffer::new(),
@@ -440,8 +437,8 @@ impl WorldRenderer {
     &self.color
   }
 
-  /// The Shift+`1..5` branch of `PrimeWatch::processInput`: snapshot the live
-  /// player into ghost slot `i` and enable it. Out-of-range `i` is a no-op.
+  /// Shift+`1..5`: snapshot the live player into ghost slot `i` and enable it.
+  /// Out-of-range `i` is a no-op.
   pub fn record_player_ghost(&mut self, i: usize) {
     let player = self.player;
     if let Some(ghost) = self.player_ghosts.get_mut(i) {
@@ -468,19 +465,18 @@ impl WorldRenderer {
     self.position_trail.clear();
   }
 
-  /// The Ctrl+`1..5` branch of `PrimeWatch::processInput`: disable ghost slot `i`.
+  /// Ctrl+`1..5`: disable ghost slot `i`.
   pub fn clear_player_ghost(&mut self, i: usize) {
     if let Some(ghost) = self.player_ghosts.get_mut(i) {
       ghost.enabled = false;
     }
   }
 
-  /// The `CameraMode::DETATCHED` WASD/QE block of `PrimeWatch::processInput`,
-  /// extended to a first-person fly-cam: `forward` follows the full look
-  /// direction (pitch included, so looking up/down and moving forward climbs
-  /// or dives), while `right`/`up` stay yaw-only/world-vertical so strafing
-  /// and Q/E don't tilt with the pitch. `forward` / `right` / `up` are the net
-  /// key (or wheel/pan) contributions (e.g. `forward = W - S`).
+  /// Detached-camera movement as a first-person fly-cam: `forward` follows the
+  /// full look direction (pitch included, so looking up/down and moving forward
+  /// climbs or dives), while `right`/`up` stay yaw-only/world-vertical so strafing
+  /// and Q/E don't tilt with the pitch. `forward` / `right` / `up` are the net key
+  /// (or wheel/pan) contributions (e.g. `forward = W - S`).
   pub fn move_detached_camera(&mut self, forward: f32, right: f32, up: f32) {
     let fwd = quat_from_euler(Vec3::new(0.0, self.pitch, self.yaw)) * Vec3::new(1.0, 0.0, 0.0);
     let rgt = quat_from_euler(Vec3::new(0.0, 0.0, self.yaw)) * Vec3::new(0.0, 1.0, 0.0);
@@ -491,10 +487,8 @@ impl WorldRenderer {
     self.manual_camera_pos += up_axis * (up * speed);
   }
 
-  /// `WorldRenderer::update` + the camera-setup block + the CPU-side ghost-cube
-  /// / camera-line accumulation + `drawPlayer` / `renderEntities` — those C++
-  /// `render()` calls happen here at the end of `update` since this port keeps
-  /// all CPU accumulation in `update`.
+  /// Per-frame CPU work: refresh state from memory, set up the camera, and
+  /// accumulate the world geometry for [`WorldRenderer::render`].
   pub fn update(
     &mut self,
     ctx: &Ctx,

@@ -10,10 +10,8 @@ use crate::structs::prime_structs::GameInstance;
 use super::super::WorldRenderer;
 
 impl WorldRenderer {
-  /// `WorldRenderer::drawChozoGhost` minus the dead `spaceWarpPosition` read and
-  /// the commented-out warp line. Draws the `CAi` body then a magenta line to
-  /// the ghost's cover point (resolved by slot id `coverPoint & 0x3FF` in the
-  /// object map).
+  /// Draws the `CAi` body then a magenta line to the ghost's cover point
+  /// (resolved by slot id `coverPoint & 0x3FF` in the object map).
   pub(super) fn draw_chozo_ghost(
     &mut self,
     ctx: &Ctx,

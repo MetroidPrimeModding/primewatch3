@@ -1,8 +1,7 @@
-//! A small reimplementation of Dear ImGui's `ImGuiTextFilter` — the widget the
-//! C++ "Objects" window used to filter the entity table (`objectFilter` in
-//! `drawObjectsWindow`).
+//! A small reimplementation of Dear ImGui's `ImGuiTextFilter`, used to filter the
+//! entity table.
 //!
-//! Semantics ported from `imgui.cpp` `ImGuiTextFilter::Build` / `PassFilter`:
+//! Semantics follow `imgui.cpp` `ImGuiTextFilter::Build` / `PassFilter`:
 //!
 //! * The raw string is split on `,`; each term is trimmed and empty terms are
 //!   dropped.
@@ -20,8 +19,8 @@
 //! * Negative terms are always evaluated before a positive match can pass.
 //!   Stock ImGui iterates the term list in order and returns `true` on the
 //!   first positive hit, so `"foo,-bar"` there passes `"foo bar"`; here the
-//!   `-bar` still rejects it. This is the order-independent reading the port
-//!   targets.
+//!   `-bar` still rejects it. So term order
+//!   doesn't matter.
 
 /// The `ImGuiTextFilter` analogue: just the raw, comma-separated filter text.
 #[derive(Debug, Default, Clone)]
@@ -65,8 +64,7 @@ impl ObjectFilter {
     positive_terms == 0 || positive_hit
   }
 
-  /// egui helper: draw the filter text box (C++ `objectFilter.Draw()`, whose
-  /// default label is `"Filter (inc,-exc)"`).
+  /// egui helper: draw the filter text box.
   pub fn ui(&mut self, ui: &mut egui::Ui) {
     ui.horizontal(|ui| {
       ui.label("Filter (inc,-exc)");

@@ -7,7 +7,7 @@ use crate::gl::shapes;
 use super::super::WorldRenderer;
 use super::super::types::{PlayerGhost, VelocityDisplay};
 
-/// The `drawPlayer` speed-indicator colour ladder: red when the angle between
+/// Speed-indicator colour ladder: red when the angle between
 /// facing and movement exceeds 90° (or is NaN), otherwise a green ramp that
 /// flips to cyan past 95%.
 pub(crate) fn player_speed_color(angle: f32) -> Vec4 {
@@ -46,10 +46,9 @@ fn add_flat_arrow(buf: &mut ImmediateModeBuffer, from: Vec3, to: Vec3) {
 
 impl WorldRenderer {
   /// Selects the opaque or translucent player buffer by `translucent`, sets its
-  /// transform, and pushes `verts` — the `buf = color.a < 0.99 ? … : …` pattern
-  /// from `drawPlayer`. These buffers are drawn with `bind_group_noclip` so the
-  /// near-player bayer cutout in `fs_mesh` leaves the player / ghost models
-  /// alone.
+  /// transform, and pushes `verts`. These buffers are drawn with
+  /// `bind_group_noclip` so the near-player bayer cutout in `fs_mesh` leaves the
+  /// player / ghost models alone.
   fn player_buf_add_tris(&mut self, translucent: bool, transform: Mat4, verts: &[crate::gl::Vert]) {
     let buf = if translucent {
       &mut self.player_translucent_render_buff
@@ -60,7 +59,7 @@ impl WorldRenderer {
     buf.add_tris(verts);
   }
 
-  /// `WorldRenderer::drawPlayer`. The collision shape goes to the opaque or
+  /// The collision shape goes to the opaque or
   /// translucent buffer by `color.a`; the speed indicator is always on the
   /// opaque `render_buff`.
   pub(in super::super) fn draw_player(&mut self, ghost: &PlayerGhost, color: Vec4) {

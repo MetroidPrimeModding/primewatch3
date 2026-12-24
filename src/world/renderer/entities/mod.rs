@@ -1,6 +1,6 @@
-//! `WorldRenderer::renderEntities` and the per-class `draw*` functions it
-//! dispatches to, plus their small pure helpers (colour ladders, bbox
-//! fallback chains, transform math) factored out for unit testing.
+//! Entity drawing: the dispatch loop and the per-class `draw_*` functions, plus
+//! their small pure helpers (colour ladders, bbox fallback chains, transform
+//! math) factored out for unit testing.
 //!
 //! Split one file per entity class, with the dispatch loop and the shared
 //! member-walk / screen-projection helpers here in `mod.rs`.
@@ -49,13 +49,13 @@ fn read_vec3_at(ctx: &Ctx, inst: &GameInstance, path: &[&str]) -> Option<Vec3> {
   read_as_vec3(ctx, &walk_member(ctx, inst, path)?)
 }
 
-/// `glm::abs(glm::length(min - max)) < 0.1` degeneracy test.
+/// A box whose diagonal is shorter than `0.1` counts as degenerate.
 pub(crate) fn is_degenerate_bbox(min: Vec3, max: Vec3) -> bool {
   (min - max).length().abs() < 0.1
 }
 
 impl WorldRenderer {
-  /// `WorldRenderer::renderEntities` — the active/highlight filter plus the
+  /// The active/highlight filter plus the
   /// `extendsClass` dispatch chain. Chain order is load-bearing
   /// (`CCollisionActor` -> `CAi` -> `CPhysicsActor` -> `CActor`): every class
   /// here inherits from the ones below it.
@@ -173,9 +173,8 @@ impl WorldRenderer {
       .retain(|container, _| live_containers.contains(container));
   }
 
-  /// `WorldRenderer::getScreenspacePosForActor`: project the entity's transform
-  /// translation to screen pixels, then flip Y for the top-left-origin overlay
-  /// space.
+  /// Project the entity's transform translation to screen pixels, then flip Y for
+  /// the top-left-origin overlay space.
   fn screenspace_pos_for_actor(&self, ctx: &Ctx, entity: &GameInstance) -> Option<Vec2> {
     let transform = entity
       .get_member(ctx, "transform")
@@ -185,7 +184,7 @@ impl WorldRenderer {
     Some(Vec2::new(s.x, self.cam_viewport[3] - s.y))
   }
 
-  /// `WorldRenderer::getScreenspacePosForPhysicsActor`: same as
+  /// Same as
   /// [`Self::screenspace_pos_for_actor`] but offsets the projected point by the
   /// centre of the actor's bounding box, picked from the `collisionPrimitive` ->
   /// `baseBoundingBox` -> `renderBounds` ladder (the last one is `pos`-relative

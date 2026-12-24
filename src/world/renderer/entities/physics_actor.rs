@@ -38,7 +38,7 @@ enum PrimShape {
   Obb,
 }
 
-/// The `drawPhysicsActor` bounding-box fallback chain: `collisionPrimitive`
+/// Physics-actor bounding-box fallback chain: `collisionPrimitive`
 /// aabb (`pos`-offset) -> `baseBoundingBox` (`pos`-offset) -> `renderBounds`
 /// (**no** `pos` offset).
 pub(crate) fn physics_actor_bbox(
@@ -278,7 +278,6 @@ impl WorldRenderer {
     }
   }
 
-  /// `WorldRenderer::drawPhysicsActor`.
   pub(super) fn draw_physics_actor(
     &mut self,
     ctx: &Ctx,

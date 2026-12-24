@@ -5,13 +5,12 @@
 //! (`CVector3f` / `CQuaternion` / `CTransform` / `CMatrix4f` / `SObjectTag`)
 //! dispatched behind the [`SPECIAL_TYPES`] guard.
 //!
-//! ## Deviations from the C++
-//! - TODO: Click-to-copy copies the rendered label text. C++ sometimes copied a
-//!   slightly different `clip` string (e.g. decimal-only for integers, raw hex
-//!   bits for floats); that nicety is not reproduced.
+//! - TODO: Click-to-copy copies the rendered label text; a plainer string
+//!   (decimal-only for integers, raw hex bits for floats) could be copied
+//!   instead.
 //! - `CollapsingHeader` ids are salted with `(name, address)` rather than
 //!   address alone, so sibling `extends` bases (same address, different name)
-//!   don't collide. C++ keyed its `###` id on `name + offset`.
+//!   don't collide.
 
 use crate::ctx::Ctx;
 use crate::mem::game_object_utils::object_tag_to_string;
@@ -56,11 +55,11 @@ impl Default for Inspector {
 }
 
 // ---------------------------------------------------------------------------
-// Pure formatting helpers (no egui — unit-testable against the C++ fmt strings)
+// Pure formatting helpers (no egui — unit-testable)
 // ---------------------------------------------------------------------------
 
-/// `{:#x}` of a negative integer the way C++ `fmt`/`std::format` does it:
-/// sign-magnitude (`-0x8000`), not Rust's two's-complement (`0xffff…8000`).
+/// `{:#x}` of a negative integer as sign-magnitude (`-0x8000`), not Rust's
+/// two's-complement (`0xffff…8000`).
 fn c_hex_i64(v: i64) -> String {
   if v < 0 {
     format!("-{:#x}", v.unsigned_abs())
@@ -70,8 +69,7 @@ fn c_hex_i64(v: i64) -> String {
 }
 
 /// Renders a primitive leaf. `name` already includes any `*` pointer prefix. A
-/// failed read substitutes the C++ total-read default here (`0` / `0.0` / `""` /
-/// `false`).
+/// failed read substitutes `0` / `0.0` / `""` / `false`.
 pub fn format_primitive(ctx: &Ctx, name: &str, inst: &GameInstance, exact: bool) -> String {
   let typ = inst.type_name.as_ref();
   match typ {
@@ -180,11 +178,11 @@ pub fn format_quat(ctx: &Ctx, name: &str, inst: &GameInstance, exact: bool) -> S
 /// The inner cell loop shared by the `CTransform` renderer (`cols = 3`) and the
 /// `CMatrix4f` renderer (`cols = 4`): for row `r`, reads a `f32` per column at
 /// `base + (c * 4 + r) * 4` and appends `"{v}, "` — 8dp when `exact` else 2dp.
-/// The **trailing `", "`** is emitted on every cell verbatim.
+/// Every cell gets a **trailing `", "`**.
 ///
-/// The offset arithmetic `(c * 4 + r) * 4` is ported literally: for `CTransform`
-/// (`c in 0..3`, `r in 0..4`) it reaches byte 44 (`posZ`), so the header column
-/// reads the translation components.
+/// For `CTransform` (`c in 0..3`, `r in 0..4`) the offset `(c * 4 + r) * 4`
+/// reaches byte 44 (`posZ`), so the header column reads the translation
+/// components.
 pub fn format_matrix_row(ctx: &Ctx, base: u32, cols: u32, r: u32, exact: bool) -> String {
   use std::fmt::Write as _;
   let mut row = String::new();
@@ -236,8 +234,8 @@ fn copyable_label(ui: &mut egui::Ui, text: &str) -> egui::Response {
 }
 
 impl Inspector {
-  /// The recursive entry point, minus the top-level pointer-deref branch (done
-  /// upstream in [`GameInstance::get_member`]). Dispatch order: array ->
+  /// The recursive entry point. Pointers are already dereferenced by
+  /// [`GameInstance::get_member`]. Dispatch order: array ->
   /// primitive/special -> `rstl::vector` -> enum/struct.
   pub fn render(
     &self,
@@ -316,8 +314,7 @@ impl Inspector {
 
   /// The body of a struct subtree: "null" for a zero address, otherwise each
   /// `extends` base as its own subtree followed by every member in declaration
-  /// order (`members_by_order`), matching C++ and keeping every bitfield that
-  /// shares an offset.
+  /// order (`members_by_order`), which keeps every bitfield that shares an offset.
   fn render_struct_body(
     &self,
     ui: &mut egui::Ui,

@@ -9,8 +9,7 @@ use super::super::types::OVERLAY_LINE_HEIGHT;
 use super::walk_member;
 
 impl WorldRenderer {
-  /// `WorldRenderer::drawAi`: the `drawPhysicsActor` body plus a
-  /// `healthInfo.health` label over the actor.
+  /// The physics-actor drawing plus a `healthInfo.health` label over the actor.
   pub(super) fn draw_ai(&mut self, ctx: &Ctx, entity: &GameInstance, is_highlighted: bool) {
     self.draw_physics_actor(ctx, entity, is_highlighted);
 

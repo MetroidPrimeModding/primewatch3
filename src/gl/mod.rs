@@ -14,11 +14,7 @@ pub mod shapes;
 
 /// Packed interleaved vertex.
 ///
-/// Every field is `f32`, so `#[repr(C)]` reproduces the C++ `packed` layout
-/// byte-for-byte (there is no padding to pack away).
-///
-/// No `Default`: The `barycentric{-1,-1,-1}` in-class initializer is always
-/// overwritten by [`crate::world::collision_mesh::CollisionMesh::build_vertices`].
+/// Every field is `f32`, so `#[repr(C)]` leaves no padding.
 #[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Vert {
@@ -28,7 +24,7 @@ pub struct Vert {
   pub barycentric: [f32; 3],
 }
 
-/// Vertex attributes — the four `glVertexAttribPointer` calls (location 0 `pos`
+/// Vertex attributes (location 0 `pos`
 /// vec3, 1 `color` vec4, 2 `normal` vec3, 3 `barycentric` vec3). A `const` the
 /// layout borrows.
 const VERTEX_ATTRS: [wgpu::VertexAttribute; 4] =
@@ -51,7 +47,7 @@ impl Vert {
 /// surface's sRGB format) and does its own linear→sRGB in the shader.
 pub const WORLD_COLOR_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
 
-/// The world view's own depth target format — ports `glEnable(GL_DEPTH_TEST)`.
+/// The world view's own depth target format.
 pub const WORLD_DEPTH_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Depth32Float;
 
 /// Reinterpret a slice of plain-old-data as bytes for GPU upload. `u8` has

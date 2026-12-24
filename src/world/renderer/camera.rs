@@ -111,7 +111,7 @@ pub(crate) fn compute_camera(p: &CameraParams) -> CameraResult {
       )
     }
   };
-  // Replaces the `glm::decompose(camView, …)` block — only `camEye` is consumed
+  // Only `camEye` is consumed
   // downstream (the shader `viewPos`). The camera-to-world translation is the
   // true eye position.
   let eye = view.inverse().w_axis.truncate();

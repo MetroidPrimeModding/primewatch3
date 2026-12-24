@@ -26,11 +26,8 @@ pub fn read_as_quat(ctx: &Ctx, member: &GameInstance) -> Option<Quat> {
   ))
 }
 
-/// 16 raw floats off `member["matrix"]` with the `RC(r, c) = (r + c * 4) * 4`
-/// byte offset. The 16 values are handed to `Mat4::from_cols_array`
-/// in the *same* order: the first four form column 0, the next
-/// four column 1, and so on — both constructors are column-major, so the byte
-/// layout matches C++ exactly.
+/// The 16 floats at `member["matrix"]`, stored row-major: `rc(r, c)` reads byte
+/// `(r + c * 4) * 4`, and `rc(0, 0..4)` is glam's first column.
 pub fn read_as_matrix4f(ctx: &Ctx, member: &GameInstance) -> Option<Mat4> {
   let base = member.get_member(ctx, "matrix")?.address;
   let rc = |r: u32, c: u32| ctx.mem.read_f32(base.wrapping_add((r + c * 4) * 4));
@@ -54,8 +51,8 @@ pub fn read_as_matrix4f(ctx: &Ctx, member: &GameInstance) -> Option<Mat4> {
   ]))
 }
 
-/// 12 raw floats off `member["m0"]` with the same `RC(r, c) = (r + c * 4) * 4`
-/// offset, with the fourth element of the first three columns hardcoded `0.0`
+/// 12 raw floats off `member["m0"]` with the same `rc(r, c)` offsets as
+/// [`read_as_matrix4f`], with the fourth element of the first three columns hardcoded `0.0`
 /// and the fourth column's `w` hardcoded `1.0` — `w` is *not* read from memory.
 pub fn read_as_transform(ctx: &Ctx, member: &GameInstance) -> Option<Mat4> {
   let base = member.get_member(ctx, "m0")?.address;
@@ -193,14 +190,11 @@ mod tests {
     let inst = GameInstance::new(BASE, "CMatrix4f".to_string());
     let m = read_as_matrix4f(&ctx, &inst).unwrap();
 
-    // C++ `glm::mat4(RC(0,0), RC(0,1), RC(0,2), RC(0,3), RC(1,0), ...)` puts the
-    // first four args in column 0. RC(r,c) = (r + c*4)*4 bytes => raw index
-    // r + c*4. So column 0 = raw[0], raw[4], raw[8], raw[12].
+    // Memory is row-major, so column c is raw[c], raw[c + 4], raw[c + 8],
+    // raw[c + 12].
     let cols = m.to_cols_array();
     for c in 0..4usize {
       for r in 0..4usize {
-        // glam column-major array index = c*4 + r; C++ arg position = c*4 + r
-        // and that arg is RC(c, r) => raw[c + r*4].
         assert_eq!(cols[c * 4 + r], raw[c + r * 4], "cell ({r},{c})");
       }
     }

@@ -29,7 +29,7 @@ impl DynamicMesh {
     }
   }
 
-  /// `bufferNewData`: grow the buffer if needed, then upload.
+  /// Grow the buffer if needed, then upload.
   pub fn upload(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, verts: &[Vert]) {
     let needed = std::mem::size_of_val(verts) as u64;
     if needed > self.capacity_bytes {

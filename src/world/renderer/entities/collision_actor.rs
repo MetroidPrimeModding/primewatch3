@@ -9,9 +9,8 @@ use super::super::WorldRenderer;
 use super::{read_vec3_at, walk_member};
 
 impl WorldRenderer {
-  /// `WorldRenderer::drawCollisionActor` minus the dead `pos`. Axis cross on the
-  /// opaque buffer, then the aabb / sphere / obbTreeGroup primitive ladder
-  /// (first non-null wins).
+  /// Axis cross on the opaque buffer, then the aabb / sphere / obbTreeGroup
+  /// primitive ladder (first non-null wins).
   pub(super) fn draw_collision_actor(
     &mut self,
     ctx: &Ctx,

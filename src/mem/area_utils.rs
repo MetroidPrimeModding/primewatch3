@@ -17,10 +17,7 @@ const AREA_CAP: u32 = 1024;
 /// element is `sizeof(rstl::autoptr<T>)` = 0x8 apart, and `["value"]`
 /// auto-derefs `*CGameArea` to the area handle.
 ///
-/// Deviations from C++:
-/// - C++ sets `area.name = fmt::format("area {}", i)`. `GameInstance` has no
-///   `name` field; the returned `Vec` index *is* the label and formatting it is
-///   a render-layer concern.
+/// Areas carry no name of their own; the returned `Vec` index is the label.
 pub fn get_areas(ctx: &Ctx) -> Vec<GameInstance> {
   let Some(world) = get_state_manager(ctx).and_then(|sm| sm.get_member(ctx, "world")) else {
     return vec![];

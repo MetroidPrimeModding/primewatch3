@@ -5,10 +5,9 @@ use crate::structs::prime_structs::GameStructs;
 
 /// Explicit traversal context for the live-handle layer (`GameInstance`).
 ///
-/// The C++ side reaches the loaded schema registry and `GameMemory` as ambient
-/// globals; the Rust port threads them as two borrows instead. `Ctx` bundles the
-/// pair so a live traversal (`a.member(ctx, "b").member(ctx, "c").read_u32(ctx)`)
-/// carries a single argument.
+/// `Ctx` bundles the schema registry and the `GameMemory` snapshot so a live
+/// traversal (`a.member(ctx, "b").member(ctx, "c").read_u32(ctx)`) carries a
+/// single argument.
 ///
 /// `version` is the revision being read: detected from memory, or the user's override.
 ///

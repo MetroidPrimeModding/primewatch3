@@ -5,8 +5,7 @@
 use crate::gl::{Vert, as_bytes};
 use glam::{Mat4, Vec3A, Vec4};
 
-/// Uniforms poked by `meshShader->setMat4` / `setVec3` in
-/// `WorldRenderer::render`: `model`, `view`, `projection`, `viewPos`, `lightDir`.
+/// Uniforms for the world shader, rebuilt in `WorldRenderer::render`.
 #[repr(C)]
 #[derive(Clone, Copy, Debug)]
 pub struct WorldUniforms {
@@ -62,23 +61,18 @@ impl Default for WorldUniforms {
   }
 }
 
-/// One WGSL module: `vs_main` (from `meshVertShader`, shared), `fs_mesh` (from
-/// `meshFragShader`), `fs_line` (from `lineFragShader`) and `vs_line`, which
-/// widens [`expand_lines`] quads to `clip_params2.y` pixels (wgpu has no line
-/// width, so `LineList` is always 1px).
+/// One WGSL module: `vs_main`, `fs_mesh`, `fs_line` and `vs_line`, which widens
+/// [`expand_lines`] quads to `clip_params2.y` pixels (wgpu has no line width, so
+/// `LineList` is always 1px).
 ///
-/// **Gamma:** the fragment shaders write raw linear values, exactly like the
-/// C++ (which rendered into a plain, non-sRGB GL backbuffer). An earlier port
-/// applied `linear_to_srgb` here, but egui-wgpu composites the `Rgba8Unorm`
-/// world texture through `fs_main_linear_framebuffer` (`linear_from_gamma` on
-/// the sample) and the swapchain is an sRGB surface, so that encode became a
-/// *second* one on top of the hardware's — the world view came out visibly
-/// brighter than the C++. With the raw output, egui's decode and the surface's
-/// encode cancel and the texture reaches the screen verbatim.
+/// **Gamma:** the fragment shaders write raw linear values. Don't add a
+/// `linear_to_srgb` here: egui-wgpu composites the `Rgba8Unorm` world texture
+/// through `fs_main_linear_framebuffer` (`linear_from_gamma` on the sample) and
+/// the swapchain is an sRGB surface, so it would be a *second* encode on top of
+/// the hardware's and the world view would come out visibly too bright. With the
+/// raw output, egui's decode and the surface's encode cancel.
 ///
-/// The frag shaders use the interpolated `normal` *without* re-normalizing —
-/// preserved from the GLSL. Constants (`0.015`, `0.7`, `0.5`, `0.2`, `256`) are
-/// kept exact.
+/// The frag shaders use the interpolated `normal` *without* re-normalizing.
 pub const WORLD_SHADER_WGSL: &str = r#"
 struct Uniforms {
   model: mat4x4<f32>,
@@ -331,8 +325,7 @@ impl WorldUniforms {
 }
 
 /// Cull-mode order for the mesh-pipeline arrays: `[0]` = no culling, `[1]` =
-/// back-face, `[2]` = front-face. Mirrors the `switch (culling)` in
-/// `WorldRenderer` — a variant is selected per `CullType` at draw
+/// back-face, `[2]` = front-face. A variant is selected per `CullType` at draw
 /// (`front_face: Cw` is baked; lines are never culled).
 pub const CULL_MODES: [Option<wgpu::Face>; 3] =
   [None, Some(wgpu::Face::Back), Some(wgpu::Face::Front)];

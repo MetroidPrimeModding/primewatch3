@@ -8,7 +8,7 @@ use crate::structs::prime_structs::GameInstance;
 use super::super::WorldRenderer;
 
 impl WorldRenderer {
-  /// `WorldRenderer::drawPowerBomb`. No highlight branch. `CPowerBomb : CWeapon`.
+  /// No highlight branch. `CPowerBomb : CWeapon`.
   pub(super) fn draw_power_bomb(
     &mut self,
     ctx: &Ctx,

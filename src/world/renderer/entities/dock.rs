@@ -9,8 +9,7 @@ use super::super::WorldRenderer;
 use super::read_vec3_at;
 
 impl WorldRenderer {
-  /// `WorldRenderer::drawDock`. `min`/`max` are inherited from
-  /// `CPhysicsActor::collisionPrimitive`.
+  /// `min`/`max` are inherited from `CPhysicsActor::collisionPrimitive`.
   pub(super) fn draw_dock(&mut self, ctx: &Ctx, entity: &GameInstance, is_highlighted: bool) {
     let Some(min) = read_vec3_at(ctx, entity, &["collisionPrimitive", "aabb", "min"]) else {
       return;
