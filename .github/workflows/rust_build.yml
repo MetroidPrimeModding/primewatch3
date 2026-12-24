@@ -76,9 +76,8 @@ jobs:
     - name: Check formatting
       run: cargo fmt -p primewatch3 -p memstream -p dolphin-capture --check
 
-    # memstream is left out until its existing warnings are fixed.
     - name: Clippy
-      run: cargo clippy -p primewatch3 -p dolphin-capture --all-targets --no-deps -- -D warnings
+      run: cargo clippy -p primewatch3 -p dolphin-capture -p memstream --all-targets --no-deps -- -D warnings
 
   build:
     needs: check
