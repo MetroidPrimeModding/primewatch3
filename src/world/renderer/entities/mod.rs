@@ -172,13 +172,10 @@ impl WorldRenderer {
       .retain(|container, _| live_containers.contains(container));
   }
 
-  /// Project the entity's transform translation to screen pixels, then flip Y for
-  /// the top-left-origin overlay space.
+  /// Screen position of the entity's transform translation.
   fn screenspace_pos_for_actor(&self, ctx: &Ctx, entity: &GameInstance) -> Option<Vec2> {
     let transform = read_transform_member(ctx, entity, "transform")?;
-    let pos = transform.w_axis.truncate();
-    let s = super::camera::project(pos, self.cam_view, self.cam_projection, self.cam_viewport)?;
-    Some(Vec2::new(s.x, self.cam_viewport[3] - s.y))
+    self.screenspace_pos(transform.w_axis.truncate())
   }
 
   /// Same as
@@ -202,12 +199,6 @@ impl WorldRenderer {
     }
 
     let text_pos = (min + max) / 2.0;
-    let s = super::camera::project(
-      pos + text_pos,
-      self.cam_view,
-      self.cam_projection,
-      self.cam_viewport,
-    )?;
-    Some(Vec2::new(s.x, self.cam_viewport[3] - s.y))
+    self.screenspace_pos(pos + text_pos)
   }
 }

@@ -717,17 +717,14 @@ impl WorldRenderer {
     };
     if let Some(verts) = self.hovered_tri.as_ref().map(|h| h.verts) {
       for (i, v) in verts.iter().enumerate() {
-        if let Some(s) = camera::project(*v, self.cam_view, self.cam_projection, self.cam_viewport)
-        {
-          self.add_text_overlay(Vec2::new(s.x, self.cam_viewport[3] - s.y), format!("p{i}"));
+        if let Some(s) = self.screenspace_pos(*v) {
+          self.add_text_overlay(s, format!("p{i}"));
         }
       }
     }
     if self.position_trail_enabled && self.position_trail_icons {
       for (pos, icon) in self.position_trail.transitions() {
-        if let Some(s) = camera::project(pos, self.cam_view, self.cam_projection, self.cam_viewport)
-        {
-          let screen_pos = Vec2::new(s.x, self.cam_viewport[3] - s.y);
+        if let Some(screen_pos) = self.screenspace_pos(pos) {
           self.icon_overlays.push(IconOverlay { screen_pos, icon });
         }
       }
@@ -948,6 +945,13 @@ impl WorldRenderer {
       });
     }
     best
+  }
+
+  /// A world-space point in overlay pixels (top-left origin), or `None` if it's
+  /// behind the camera.
+  fn screenspace_pos(&self, pos: Vec3) -> Option<Vec2> {
+    let s = camera::project(pos, self.cam_view, self.cam_projection, self.cam_viewport)?;
+    Some(Vec2::new(s.x, self.cam_viewport[3] - s.y))
   }
 
   /// Predict `CBallCamera::CheckFailsafeFromMorphBallState` against the live
