@@ -480,7 +480,7 @@ mod tests {
     arena
   }
 
-  /// Echoes has no frame sync to lose, so nothing else says that its arena was replaced.
+  /// Without frame sync to lose, nothing else says that the arena was replaced.
   #[test]
   fn follows_a_polled_game_being_replaced() {
     let map = Mapping::create().unwrap();

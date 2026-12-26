@@ -197,6 +197,24 @@ mod tests {
     }
   }
 
+  #[cfg(any(target_os = "linux", windows))]
+  #[test]
+  fn frame_sync_uses_each_revisions_frame_counter() {
+    use dolphin_capture::versions::VERSIONS;
+    for v in GameVersion::ALL {
+      let Some(symbols) = load(v) else {
+        continue;
+      };
+      let synced = VERSIONS.iter().find(|s| s.id == v.id());
+      let synced = synced.unwrap_or_else(|| panic!("no frame sync for {v}"));
+      assert_eq!(
+        Some(synced.frame_counter),
+        symbols.address("mFrameCounter__9CGraphics"),
+        "{v}"
+      );
+    }
+  }
+
   /// Addresses PrimeWatch hardcoded before it read them from the decomp.
   #[test]
   fn gm8e01_00_matches_the_old_hardcoded_addresses() {

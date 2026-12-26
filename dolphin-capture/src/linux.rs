@@ -257,9 +257,8 @@ impl WatchpointDriver {
           let pid = pid
             .or_else(find_dolphin)
             .ok_or_else(|| io::Error::other("no dolphin-emu process found"))?;
-          let v = crate::versions::detect(Shm::open(pid)?.mem1()).ok_or_else(|| {
-            io::Error::other("Prime 1 revision not detected (is the game loaded?)")
-          })?;
+          let v = crate::versions::detect(Shm::open(pid)?.mem1())
+            .ok_or_else(|| io::Error::other("game revision not detected (is the game loaded?)"))?;
           if !announced {
             eprintln!(
               "detected {}, frame counter at {:#010x}",
@@ -279,7 +278,7 @@ impl WatchpointDriver {
     }
   }
 
-  /// The Prime 1 revision detected from memory at attach time, if recognised.
+  /// The game revision detected from memory at attach time, if recognised.
   pub fn version(&self) -> Option<&'static crate::versions::Version> {
     self.version
   }
