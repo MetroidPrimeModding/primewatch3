@@ -26,6 +26,7 @@ use glam::{Mat4, Vec2, Vec3};
 
 use crate::ctx::Ctx;
 use crate::mem::game_object_utils::TUniqueID;
+use crate::mem::game_version::Game;
 use crate::mem::math_utils::{read_as_vec3, read_transform_member};
 use crate::structs::prime_structs::GameInstance;
 
@@ -53,16 +54,63 @@ pub fn is_degenerate_bbox(min: Vec3, max: Vec3) -> bool {
   (min - max).length().abs() < 0.1
 }
 
+/// Which drawing an entity gets. Each kind is one arm of [`WorldRenderer::render_entities`].
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum EntityKind {
+  Water,
+  Trigger,
+  Dock,
+  Projectile,
+  Bomb,
+  PowerBomb,
+  Player,
+  ChozoGhost,
+  Pickup,
+  CollisionActor,
+  Ai,
+  Platform,
+  Door,
+  PhysicsActor,
+  Actor,
+}
+
+/// The first class an entity is or extends decides its kind, so a class must come before
+/// the ones it inherits from.
+const PRIME1_KINDS: &[(&str, EntityKind)] = &[
+  ("CScriptWater", EntityKind::Water),
+  ("CScriptTrigger", EntityKind::Trigger),
+  ("CScriptDock", EntityKind::Dock),
+  ("CGameProjectile", EntityKind::Projectile),
+  ("CBomb", EntityKind::Bomb),
+  ("CPowerBomb", EntityKind::PowerBomb),
+  ("CPlayer", EntityKind::Player),
+  ("CChozoGhost", EntityKind::ChozoGhost),
+  ("CScriptPickup", EntityKind::Pickup),
+  ("CCollisionActor", EntityKind::CollisionActor),
+  ("CAi", EntityKind::Ai),
+  ("CScriptPlatform", EntityKind::Platform),
+  ("CScriptDoor", EntityKind::Door),
+  ("CPhysicsActor", EntityKind::PhysicsActor),
+  ("CActor", EntityKind::Actor),
+];
+
+/// `None` for entities that aren't drawn at all.
+pub fn classify(ctx: &Ctx, entity: &GameInstance) -> Option<EntityKind> {
+  let kinds = match ctx.version.game() {
+    Game::Prime1 => PRIME1_KINDS,
+    Game::Echoes => &[],
+  };
+  kinds
+    .iter()
+    .find(|(class, _)| entity.extends_class(ctx, class))
+    .map(|&(_, kind)| kind)
+}
+
 impl WorldRenderer {
-  /// The active/highlight filter plus the
-  /// `extendsClass` dispatch chain. Chain order is load-bearing
-  /// (`CCollisionActor` -> `CAi` -> `CPhysicsActor` -> `CActor`): every class
-  /// here inherits from the ones below it.
-  //
-  // `collapsible_if` would suggest folding `if extends_class(X) { if cfg { … } }`
-  // into `&&`, but that changes the dispatch — a class match with its config
-  // flag off must NOT fall through to a base-class branch.
-  #[allow(clippy::collapsible_if)]
+  /// Draws every active entity according to its [`EntityKind`].
+  ///
+  /// A kind whose setting is off draws nothing: it must not fall back to being drawn as
+  /// one of its base classes.
   pub fn render_entities(
     &mut self,
     ctx: &Ctx,
@@ -85,77 +133,94 @@ impl WorldRenderer {
         .and_then(|m| m.read_u16(ctx))
         .is_some_and(|uid| highlighted.contains(&uid));
 
-      if entity.extends_class(ctx, "CScriptTrigger") {
-        let flags = entity
-          .get_member(ctx, "triggerFlags")
-          .and_then(|m| m.read_u32(ctx))
-          .unwrap_or(0);
-        if entity.extends_class(ctx, "CScriptWater") {
+      let Some(kind) = classify(ctx, entity) else {
+        continue;
+      };
+      let actors = self.settings.actors;
+      match kind {
+        EntityKind::Water => {
           if self.settings.triggers.water {
             self.draw_trigger(ctx, entity, is_highlighted);
           }
-        } else if (flags & trigger_flags) != 0 {
-          self.draw_trigger(ctx, entity, is_highlighted);
         }
-      } else if entity.extends_class(ctx, "CScriptDock") {
-        if self.settings.triggers.docks {
-          self.draw_dock(ctx, entity, is_highlighted);
+        EntityKind::Trigger => {
+          let flags = entity
+            .get_member(ctx, "triggerFlags")
+            .and_then(|m| m.read_u32(ctx))
+            .unwrap_or(0);
+          if (flags & trigger_flags) != 0 {
+            self.draw_trigger(ctx, entity, is_highlighted);
+          }
         }
-      } else if entity.extends_class(ctx, "CGameProjectile") {
-        if self.settings.actors.render_projectiles {
-          self.draw_projectile(ctx, entity, is_highlighted);
+        EntityKind::Dock => {
+          if self.settings.triggers.docks {
+            self.draw_dock(ctx, entity, is_highlighted);
+          }
         }
-      } else if entity.extends_class(ctx, "CBomb") {
-        if self.settings.actors.render_projectiles {
-          self.draw_bomb(ctx, entity, is_highlighted);
+        EntityKind::Projectile => {
+          if actors.render_projectiles {
+            self.draw_projectile(ctx, entity, is_highlighted);
+          }
         }
-      } else if entity.extends_class(ctx, "CPowerBomb") {
-        if self.settings.actors.render_projectiles {
-          self.draw_power_bomb(ctx, entity, is_highlighted);
+        EntityKind::Bomb => {
+          if actors.render_projectiles {
+            self.draw_bomb(ctx, entity, is_highlighted);
+          }
         }
-      } else if entity.extends_class(ctx, "CPlayer") {
-        // player render handled by draw_player
-      } else if entity.extends_class(ctx, "CChozoGhost") {
-        if self.settings.actors.render_ai {
-          self.draw_chozo_ghost(ctx, entity, is_highlighted, objects);
+        EntityKind::PowerBomb => {
+          if actors.render_projectiles {
+            self.draw_power_bomb(ctx, entity, is_highlighted);
+          }
         }
-      } else if entity.extends_class(ctx, "CScriptPickup") {
-        if self.settings.actors.render_pickups {
-          self.draw_pickup(ctx, entity, is_highlighted);
+        // Drawn by `draw_player_ghosts`.
+        EntityKind::Player => {}
+        EntityKind::ChozoGhost => {
+          if actors.render_ai {
+            self.draw_chozo_ghost(ctx, entity, is_highlighted, objects);
+          }
         }
-      } else if entity.extends_class(ctx, "CCollisionActor") {
-        if self.settings.actors.render_collision_actors {
-          self.draw_collision_actor(ctx, entity, is_highlighted);
+        EntityKind::Pickup => {
+          if actors.render_pickups {
+            self.draw_pickup(ctx, entity, is_highlighted);
+          }
         }
-      } else if entity.extends_class(ctx, "CAi") {
-        if self.settings.actors.render_physics_collision {
-          self.draw_ai_collision(ctx, entity, is_highlighted);
+        EntityKind::CollisionActor => {
+          if actors.render_collision_actors {
+            self.draw_collision_actor(ctx, entity, is_highlighted);
+          }
         }
-        if self.settings.actors.render_ai {
-          self.draw_ai(ctx, entity, is_highlighted);
+        EntityKind::Ai => {
+          if actors.render_physics_collision {
+            self.draw_ai_collision(ctx, entity, is_highlighted);
+          }
+          if actors.render_ai {
+            self.draw_ai(ctx, entity, is_highlighted);
+          }
         }
-      } else if entity.extends_class(ctx, "CScriptPlatform") {
-        if self.settings.actors.render_physics_collision
-          && !self.draw_platform_collision(ctx, entity, is_highlighted)
-        {
-          // No `COBBTree` (simple platform) — show the AABox primitive instead.
-          self.draw_physics_actor_collision(ctx, entity, is_highlighted);
+        EntityKind::Platform => {
+          if actors.render_physics_collision
+            && !self.draw_platform_collision(ctx, entity, is_highlighted)
+          {
+            // No `COBBTree` (simple platform) — show the AABox primitive instead.
+            self.draw_physics_actor_collision(ctx, entity, is_highlighted);
+          }
+          if actors.render_physics_actors {
+            self.draw_physics_actor(ctx, entity, is_highlighted);
+          }
         }
-        if self.settings.actors.render_physics_actors {
-          self.draw_physics_actor(ctx, entity, is_highlighted);
+        EntityKind::Door => self.draw_door(ctx, entity, is_highlighted),
+        EntityKind::PhysicsActor => {
+          if actors.render_physics_collision {
+            self.draw_physics_actor_collision(ctx, entity, is_highlighted);
+          }
+          if actors.render_physics_actors {
+            self.draw_physics_actor(ctx, entity, is_highlighted);
+          }
         }
-      } else if entity.extends_class(ctx, "CScriptDoor") {
-        self.draw_door(ctx, entity, is_highlighted);
-      } else if entity.extends_class(ctx, "CPhysicsActor") {
-        if self.settings.actors.render_physics_collision {
-          self.draw_physics_actor_collision(ctx, entity, is_highlighted);
-        }
-        if self.settings.actors.render_physics_actors {
-          self.draw_physics_actor(ctx, entity, is_highlighted);
-        }
-      } else if entity.extends_class(ctx, "CActor") {
-        if self.settings.actors.render_actors {
-          self.draw_actor(ctx, entity, is_highlighted);
+        EntityKind::Actor => {
+          if actors.render_actors {
+            self.draw_actor(ctx, entity, is_highlighted);
+          }
         }
       }
     }
@@ -200,5 +265,28 @@ impl WorldRenderer {
 
     let text_pos = (min + max) / 2.0;
     self.screenspace_pos(pos + text_pos)
+  }
+}
+
+#[cfg(test)]
+mod tests {
+  use super::*;
+  use crate::mem::game_memory::GameMemory;
+  use crate::mem::game_version::GameVersion;
+  use crate::test_support::load_defs;
+
+  /// A class listed after one it inherits from could never be matched.
+  #[test]
+  fn derived_classes_are_matched_before_their_bases() {
+    let structs = load_defs();
+    let mem = GameMemory::new();
+    let ctx = Ctx::new(&structs, &mem, GameVersion::default());
+    for &(class, kind) in PRIME1_KINDS {
+      let entity = GameInstance::new(0x8000_0000, class);
+      assert_eq!(classify(&ctx, &entity), Some(kind), "{class}");
+    }
+    let entity = |class: &str| classify(&ctx, &GameInstance::new(0x8000_0000, class));
+    assert_eq!(entity("CBeetle"), Some(EntityKind::Ai));
+    assert_eq!(entity("CEntity"), None);
   }
 }

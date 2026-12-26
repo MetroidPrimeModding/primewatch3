@@ -2,6 +2,7 @@ use glam::{Mat4, Vec3, Vec4};
 
 use crate::ctx::Ctx;
 use crate::gl::shapes;
+use crate::mem::game_version::Game;
 use crate::mem::math_utils::read_transform_member;
 use crate::structs::prime_structs::GameInstance;
 use crate::world::collision_mesh::{CMaterialList, collision_box_verts, collision_sphere_verts};
@@ -14,7 +15,7 @@ use super::{is_degenerate_bbox, read_vec3_at, walk_member};
 /// return a member primitive rather than the base `x1c0` `CAABBPrimitive`. Each
 /// entry is `(class name, member name, shape)`; the AI collision pass walks this
 /// most-derived class first.
-const OVERRIDDEN_COLLISION_PRIMITIVES: &[(&str, &str, PrimShape)] = &[
+const PRIME1_OVERRIDDEN_PRIMITIVES: &[(&str, &str, PrimShape)] = &[
   ("CWarWasp", "collisionSphere", PrimShape::Sphere),
   ("CBabygoth", "collisionAABox", PrimShape::AABox),
   ("CIceSheegoth", "collisionAABox", PrimShape::AABox),
@@ -30,6 +31,15 @@ const OVERRIDDEN_COLLISION_PRIMITIVES: &[(&str, &str, PrimShape)] = &[
   // Base class — keep last; `CParasite` / `CSeedling` inherit it unchanged.
   ("CWallWalker", "collisionSphere", PrimShape::Sphere),
 ];
+
+fn overridden_collision_primitives(
+  game: Game,
+) -> &'static [(&'static str, &'static str, PrimShape)] {
+  match game {
+    Game::Prime1 => PRIME1_OVERRIDDEN_PRIMITIVES,
+    Game::Echoes => &[],
+  }
+}
 
 #[derive(Clone, Copy, PartialEq)]
 enum PrimShape {
@@ -103,7 +113,7 @@ impl WorldRenderer {
   }
 
   /// The overridden `GetCollisionPrimitive` primitive for the
-  /// [`OVERRIDDEN_COLLISION_PRIMITIVES`] classes (`CWarWasp`, `CBabygoth`,
+  /// [`overridden_collision_primitives`] classes (`CWarWasp`, `CBabygoth`,
   /// `CPuddleToadGamma`, …), drawn in the same solid, standability-tinted style
   /// as [`Self::draw_physics_actor_collision`].
   ///
@@ -112,7 +122,7 @@ impl WorldRenderer {
   /// rotation), but `CPuddleToadGamma` overrides it to the full actor transform
   /// (like `CScriptPlatform`), so its OBB hull rotates with the actor.
   pub fn draw_ai_collision(&mut self, ctx: &Ctx, entity: &GameInstance, is_highlighted: bool) {
-    let Some(&(_, member, shape)) = OVERRIDDEN_COLLISION_PRIMITIVES
+    let Some(&(_, member, shape)) = overridden_collision_primitives(ctx.version.game())
       .iter()
       .find(|(class, ..)| entity.extends_class(ctx, class))
     else {
