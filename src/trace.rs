@@ -162,6 +162,13 @@ fn trace(opts: &Options) -> Result<(), String> {
     .and_then(|v| GameVersion::ALL.into_iter().find(|g| g.id() == v.id))
     .ok_or("Dolphin has no recognised Prime game loaded")?;
 
+  if !version.game().features().trace {
+    return Err(format!(
+      "tracing isn't supported for {}",
+      version.game().label()
+    ));
+  }
+
   let mut structs = GameStructs::new_empty();
   load_defs(&mut structs, version).map_err(|e| format!("load {DEFS_DIR}: {e}"))?;
 

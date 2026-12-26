@@ -43,10 +43,11 @@ pub struct ShotRay {
 }
 
 pub fn supported(version: GameVersion) -> bool {
-  !matches!(
-    version,
-    GameVersion::NewPlayControlJ | GameVersion::TrilogyNtsc | GameVersion::TrilogyPal
-  )
+  version.game().features().shot_path
+    && !matches!(
+      version,
+      GameVersion::NewPlayControlJ | GameVersion::TrilogyNtsc | GameVersion::TrilogyPal
+    )
 }
 
 pub fn fire_ray(i: &ShotInputs) -> Option<ShotRay> {

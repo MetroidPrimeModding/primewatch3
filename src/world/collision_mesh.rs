@@ -6,6 +6,7 @@ use glam::{Vec3, Vec4};
 use crate::ctx::Ctx;
 use crate::gl::Vert;
 use crate::gl::shapes;
+use crate::mem::math_utils::read_vec3_member;
 use crate::structs::prime_structs::GameInstance;
 use crate::world::bvh::{Aabb, Bvh};
 
@@ -139,15 +140,6 @@ pub struct CollisionMesh {
   pub bvh: Option<Bvh>,
 }
 
-/// Read `x` / `y` / `z` `f32` members off a `CVector3f`-shaped handle.
-fn read_cvector3f(ctx: &Ctx, m: &GameInstance) -> Vec3 {
-  Vec3::new(
-    m.member(ctx, "x").read_f32(ctx).unwrap_or(0.0),
-    m.member(ctx, "y").read_f32(ctx).unwrap_or(0.0),
-    m.member(ctx, "z").read_f32(ctx).unwrap_or(0.0),
-  )
-}
-
 /// Defensive sanity cap on each of the four `CAreaOctTree` counts.
 const COUNT_SANITY_CAP: u32 = 50_000;
 
@@ -240,9 +232,9 @@ pub fn load_mesh(ctx: &Ctx, area: &GameInstance) -> Option<CollisionMesh> {
   }
 
   // 6. AABB. `CGameArea.aabb` is a `CAABB` at 0x6C -> `CVector3f min/max`.
-  let aabb = area.member(ctx, "aabb");
-  res.min = read_cvector3f(ctx, &aabb.member(ctx, "min"));
-  res.max = read_cvector3f(ctx, &aabb.member(ctx, "max"));
+  let aabb = area.get_member(ctx, "aabb")?;
+  res.min = read_vec3_member(ctx, &aabb, "min").unwrap_or(Vec3::ZERO);
+  res.max = read_vec3_member(ctx, &aabb, "max").unwrap_or(Vec3::ZERO);
 
   // 7.
   res.build_vertices();

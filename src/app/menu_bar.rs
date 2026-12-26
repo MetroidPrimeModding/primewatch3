@@ -31,8 +31,13 @@ impl MenuBar<'_> {
         egui::Frame::menu(ui.style()).show(ui, |ui| {
           egui::MenuBar::new().ui(ui, |ui| {
             self.source_menu(ui);
-            ui.menu_button("View", |ui| self.world.render_view_menu(ui));
-            self.overlays_menu(ui);
+            let game = self.session.version.game();
+            ui.add_enabled_ui(game.features().world_view, |ui| {
+              ui.menu_button("View", |ui| self.world.render_view_menu(ui));
+              self.overlays_menu(ui);
+            })
+            .response
+            .on_disabled_hover_text(format!("There's no 3D view for {} yet", game.label()));
             self.windows_menu(ui);
             self.settings_menu(ui);
             self.status(ui);
@@ -110,15 +115,19 @@ impl MenuBar<'_> {
   }
 
   fn overlays_menu(&mut self, ui: &mut egui::Ui) {
+    let features = self.session.version.game().features();
     ui.menu_button("Overlays", |ui| {
       self.world.render_world_object_menus(ui);
       ui.checkbox(
         &mut self.world.settings.tri_picker_enabled,
         "Collision triangle picker",
       );
-      ui.checkbox(
-        &mut self.world.settings.reposition_failsafe_enabled,
-        "Collision reposition failsafe",
+      ui.add_enabled(
+        features.reposition_failsafe,
+        egui::Checkbox::new(
+          &mut self.world.settings.reposition_failsafe_enabled,
+          "Collision reposition failsafe",
+        ),
       );
       ui.separator();
       ui.menu_button("Position trail (30s)", |ui| {
@@ -149,7 +158,10 @@ impl MenuBar<'_> {
           "Player-relative components",
         );
       });
-      ui.checkbox(&mut self.world.settings.shot_path_enabled, "Beam shot path");
+      ui.add_enabled(
+        features.shot_path,
+        egui::Checkbox::new(&mut self.world.settings.shot_path_enabled, "Beam shot path"),
+      );
       ui.menu_button("Loading status", |ui| {
         let display = &mut self.world.settings.resource_name_display;
         ui.radio_value(display, ResourceNameDisplay::Disabled, "Disabled");
@@ -169,7 +181,10 @@ impl MenuBar<'_> {
       ui.checkbox(&mut self.panels.show_globals, "Globals");
       ui.checkbox(&mut self.panels.objects.open, "Objects");
       ui.checkbox(&mut self.panels.show_raw_data, "Raw Data View");
-      ui.checkbox(&mut self.panels.show_patterned, "Patterned AI States");
+      ui.add_enabled(
+        self.session.version.game().features().fsm_viewer,
+        egui::Checkbox::new(&mut self.panels.show_patterned, "Patterned AI States"),
+      );
       ui.checkbox(&mut self.session.scripts.show_window, "Scripting");
       ui.add_enabled(
         has_timeline,

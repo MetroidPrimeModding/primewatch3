@@ -13,6 +13,19 @@ pub enum Game {
   Echoes,
 }
 
+/// What PrimeWatch can show for a game beyond the inspector, object list and scripts.
+/// Everything but `world_view` also depends on Prime 1's own structs and game logic.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct GameFeatures {
+  /// The 3D view and the world status table. The next three are drawn in it.
+  pub world_view: bool,
+  pub ball_camera_failsafe: bool,
+  pub reposition_failsafe: bool,
+  pub shot_path: bool,
+  pub fsm_viewer: bool,
+  pub trace: bool,
+}
+
 impl Game {
   pub const ALL: [Game; 2] = [Game::Prime1, Game::Echoes];
 
@@ -29,6 +42,18 @@ impl Game {
     match self {
       Game::Prime1 => "prime1",
       Game::Echoes => "prime2",
+    }
+  }
+
+  pub fn features(self) -> GameFeatures {
+    let prime1 = self == Game::Prime1;
+    GameFeatures {
+      world_view: prime1,
+      ball_camera_failsafe: prime1,
+      reposition_failsafe: prime1,
+      shot_path: prime1,
+      fsm_viewer: prime1,
+      trace: prime1,
     }
   }
 

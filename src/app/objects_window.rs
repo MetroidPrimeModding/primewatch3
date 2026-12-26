@@ -73,16 +73,28 @@ impl ObjectsWindow {
     let mut eid_to_entity: HashMap<u32, &GameInstance> = HashMap::new();
     let mut uid_to_entity: HashMap<u16, &GameInstance> = HashMap::new();
     for entity in objects.values() {
-      let vtable = entity.member(ctx, "vtable").read_u32(ctx).unwrap_or(0);
-      let active = entity.member(ctx, "active").read_bool(ctx).unwrap_or(false);
+      let vtable = entity
+        .get_member(ctx, "vtable")
+        .and_then(|m| m.read_u32(ctx))
+        .unwrap_or(0);
+      let active = entity
+        .get_member(ctx, "active")
+        .and_then(|m| m.read_bool(ctx))
+        .unwrap_or(false);
       let slot = vtables.entry(vtable).or_insert((0, 0));
       if active {
         slot.0 += 1;
       } else {
         slot.1 += 1;
       }
-      let eid = entity.member(ctx, "editorID").read_u32(ctx).unwrap_or(0);
-      let uid = entity.member(ctx, "uniqueID").read_u16(ctx).unwrap_or(0);
+      let eid = entity
+        .get_member(ctx, "editorID")
+        .and_then(|m| m.read_u32(ctx))
+        .unwrap_or(0);
+      let uid = entity
+        .get_member(ctx, "uniqueID")
+        .and_then(|m| m.read_u16(ctx))
+        .unwrap_or(0);
       eid_to_entity.insert(eid, entity);
       uid_to_entity.insert(uid, entity);
     }
@@ -168,15 +180,24 @@ impl ObjectsWindow {
                 ui.end_row();
 
                 for (_, entity) in &ordered {
-                  let active = entity.member(ctx, "active").read_bool(ctx).unwrap_or(false);
+                  let active = entity
+                    .get_member(ctx, "active")
+                    .and_then(|m| m.read_bool(ctx))
+                    .unwrap_or(false);
                   if *show_active_only && !active {
                     continue;
                   }
-                  let uid = entity.member(ctx, "uniqueID").read_u16(ctx).unwrap_or(0);
-                  let eid = entity.member(ctx, "editorID").read_u32(ctx).unwrap_or(0);
+                  let uid = entity
+                    .get_member(ctx, "uniqueID")
+                    .and_then(|m| m.read_u16(ctx))
+                    .unwrap_or(0);
+                  let eid = entity
+                    .get_member(ctx, "editorID")
+                    .and_then(|m| m.read_u32(ctx))
+                    .unwrap_or(0);
                   let name = entity
-                    .member(ctx, "name")
-                    .read_string(ctx)
+                    .get_member(ctx, "name")
+                    .and_then(|m| m.read_string(ctx))
                     .unwrap_or_default();
 
                   let probe = format!("#{eid:08x}#{eid:08}@{}&{}", entity.type_name, name);
@@ -239,14 +260,20 @@ impl ObjectsWindow {
               // Resolve by last-known uid, then by editor ID, then give up.
               let mut handled = false;
               if let Some(entity) = uid_to_entity.get(&last_known_uid) {
-                let e_eid = entity.member(ctx, "editorID").read_u32(ctx).unwrap_or(0);
+                let e_eid = entity
+                  .get_member(ctx, "editorID")
+                  .and_then(|m| m.read_u32(ctx))
+                  .unwrap_or(0);
                 if e_eid == eid && entity.type_name.as_ref() == type_name {
                   inspector.render(ui, ctx, &type_name, entity, false);
                   handled = true;
                 }
               }
               if !handled && let Some(entity) = eid_to_entity.get(&eid) {
-                let uid = entity.member(ctx, "uniqueID").read_u16(ctx).unwrap_or(0);
+                let uid = entity
+                  .get_member(ctx, "uniqueID")
+                  .and_then(|m| m.read_u16(ctx))
+                  .unwrap_or(0);
                 new_last_known = Some(uid);
                 inspector.render(ui, ctx, &type_name, entity, false);
                 handled = true;

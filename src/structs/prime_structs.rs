@@ -342,9 +342,8 @@ impl GameInstance {
     }
   }
 
-  /// Fallible member lookup: the `Option` form of [`GameInstance::member`], for
-  /// call sites where a missing member is a legitimate outcome (optional field,
-  /// speculative probe). Auto-derefs pointer members.
+  /// Fallible member lookup: `None` if the type has no such member (it may exist
+  /// only in the other game's schema) or its pointer can't be read. Auto-derefs pointer members.
   pub fn get_member(&self, ctx: &Ctx, name: &str) -> Option<GameInstance> {
     let struct_ = self.get_type(ctx)?;
     let member = struct_.get_member_by_name(ctx.structs, name)?;
@@ -356,9 +355,9 @@ impl GameInstance {
     Some(GameInstance::with_member(addr, &member))
   }
 
-  /// Panicking-on-absence was the *documented, intended* behavior: a
-  /// missing member here means a typo in a `.bs` file or a call site, i.e. a bug
-  /// Use [`GameInstance::get_member`] when a miss is legitimate.
+  /// [`GameInstance::get_member`] that panics if the member is missing. Only for tests: the
+  /// games' schemas differ, so app code can't assume a member exists.
+  #[cfg(test)]
   pub fn member(&self, ctx: &Ctx, name: &str) -> GameInstance {
     self
       .get_member(ctx, name)

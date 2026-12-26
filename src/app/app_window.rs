@@ -481,7 +481,7 @@ impl AppWindow {
       panels
         .objects
         .render(egui_ctx, ctx, &panels.inspector, &session.objects);
-      if panels.show_patterned {
+      if panels.show_patterned && ctx.version.game().features().fsm_viewer {
         render_patterned_window(egui_ctx, ctx, &session.objects, &mut panels.show_patterned);
       }
     }
@@ -497,6 +497,10 @@ impl AppWindow {
     }
     if let Some(ctx) = &ctx {
       render_script_windows(egui_ctx, ctx, &panels.inspector, &session.script_windows);
+    }
+    if let Some(ctx) = &ctx
+      && ctx.version.game().features().world_view
+    {
       egui::Area::new(egui::Id::unique("world-status-host"))
         .fixed_pos(egui::pos2(0.0, 24.0))
         .show(egui_ctx, |ui| {

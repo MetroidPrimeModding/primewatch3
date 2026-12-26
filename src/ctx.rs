@@ -6,7 +6,7 @@ use crate::structs::prime_structs::GameStructs;
 /// Explicit traversal context for the live-handle layer (`GameInstance`).
 ///
 /// `Ctx` bundles the schema registry and the `GameMemory` snapshot so a live
-/// traversal (`a.member(ctx, "b").member(ctx, "c").read_u32(ctx)`) carries a
+/// traversal (`a.get_member(ctx, "b")?.read_u32(ctx)`) carries a
 /// single argument.
 ///
 /// `version` is the revision being read: detected from memory, or the user's override.
