@@ -219,6 +219,8 @@ pub struct WorldRenderer {
   /// set for evicting `obb_instances` (and transitively `obb_mesh_cache`).
   obb_hulls_seen: HashSet<(u32, &'static str)>,
   resource_names: ResourceNames,
+  /// The game the world was last read from.
+  game: Game,
 }
 
 impl WorldRenderer {
@@ -282,7 +284,8 @@ impl WorldRenderer {
       obb_instances: HashMap::new(),
       obb_gpu_hull_cache: HashMap::new(),
       obb_hulls_seen: HashSet::new(),
-      resource_names: ResourceNames::load_or_empty(Game::default()),
+      resource_names: ResourceNames::load_or_empty(),
+      game: Game::default(),
     }
   }
 
@@ -393,8 +396,8 @@ impl WorldRenderer {
   ) {
     self.clear_text_overlays();
     let game = ctx.version.game();
-    if self.resource_names.game() != game {
-      self.resource_names = ResourceNames::load_or_empty(game);
+    if self.game != game {
+      self.game = game;
       self.clear_world();
     }
     let features = game.features();

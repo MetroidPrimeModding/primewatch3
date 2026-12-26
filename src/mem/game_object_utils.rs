@@ -218,7 +218,7 @@ mod tests {
   use crate::structs::prime_structs::{GameMember, GameStruct, GameStructs};
   use crate::test_support::{
     load_defs, load_defs_for, load_mem1, load_mem1_echoes, load_mem1_echoes_biostorage,
-    load_mem1_echoes_gyro, load_mem1_echoes_hive_gyro,
+    load_mem1_echoes_gyro, load_mem1_echoes_hive_gyro, load_mem1_echoes_room,
   };
 
   #[test]
@@ -365,6 +365,32 @@ mod tests {
     for d in &datas {
       assert_eq!(d.address & 0x8000_0000, 0x8000_0000);
       let _ = object_tag_to_string(&ctx, &d.get_member(&ctx, "tag").expect("tag member"));
+    }
+  }
+
+  #[test]
+  fn echoes_loading_datas_have_readable_tags() {
+    let structs = load_defs_for(GameVersion::EchoesNtscU);
+    for entry in std::fs::read_dir("captures/echoes/G2ME01")
+      .into_iter()
+      .flatten()
+    {
+      let path = entry.unwrap().path();
+      let name = path.file_stem().unwrap().to_string_lossy().into_owned();
+      let Some(mem) = name.strip_prefix("mem1_").and_then(load_mem1_echoes_room) else {
+        continue;
+      };
+      let ctx = Ctx::new(&structs, &mem, GameVersion::EchoesNtscU);
+      for d in get_all_loading_datas(&ctx) {
+        let tag = d.get_member(&ctx, "tag").expect("tag member");
+        let size = d.get_member(&ctx, "resLen").and_then(|m| m.read_u32(&ctx));
+        let text = object_tag_to_string(&ctx, &tag);
+        println!("{name}: {text} {size:?}");
+        assert!(
+          text[9..].chars().all(|c| c.is_ascii_alphanumeric()),
+          "{text}"
+        );
+      }
     }
   }
 

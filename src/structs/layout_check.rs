@@ -522,6 +522,10 @@ fn every_game_has_the_members_shared_code_reads() {
       &["itemType", "amount", "capacity", "lifeTime", "curTime"],
     ),
     ("CScriptPlatform", &["treeGroup"]),
+    ("CGameGlobalObjects", &["gameResFactory"]),
+    ("CResFactory", &["loadList"]),
+    ("SLoadingData", &["tag", "resLen"]),
+    ("SObjectTag", &["fourCC", "id"]),
     (
       "CCollisionActor",
       &["aabbPrimitive", "spherePrimitive", "obbTreeGroupPrimitive"],

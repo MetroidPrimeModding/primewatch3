@@ -6,8 +6,6 @@ use std::collections::HashMap;
 use std::path::Path;
 use std::rc::Rc;
 
-use crate::mem::game_version::Game;
-
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default, serde::Serialize, serde::Deserialize)]
 pub enum ResourceNameDisplay {
   /// Hides the loading monitor entirely.
@@ -21,17 +19,8 @@ pub enum ResourceNameDisplay {
 const RELEASE_PATH: &str = "prime_defs/resource_names.json";
 const SUBMODULE_PATH: &str = "prime-dehashing/output_json/mp_resource_names.json";
 
-/// Where `game`'s table might be. `prime-dehashing` only has one for Prime 1.
-fn table_paths(game: Game) -> &'static [&'static str] {
-  match game {
-    Game::Prime1 => &[RELEASE_PATH, SUBMODULE_PATH],
-    Game::Echoes => &[],
-  }
-}
-
 #[derive(Debug, Default)]
 pub struct ResourceNames {
-  game: Game,
   by_id: HashMap<u32, Rc<str>>,
 }
 
@@ -42,25 +31,16 @@ impl ResourceNames {
   }
 
   /// Loads the release copy if present, else the submodule's. A missing or
-  /// malformed table is non-fatal: ids just show without a path.
-  pub fn load_or_empty(game: Game) -> ResourceNames {
-    let paths = table_paths(game);
-    let names = match paths
-      .iter()
+  /// malformed table is non-fatal: ids just show without a path. One table covers both games.
+  pub fn load_or_empty() -> ResourceNames {
+    let path = [RELEASE_PATH, SUBMODULE_PATH]
+      .into_iter()
       .find(|p| Path::new(p).is_file())
-      .or(paths.last())
-    {
-      Some(path) => Self::load(Path::new(path)).unwrap_or_else(|err| {
-        eprintln!("Failed to load resource names: {err}");
-        ResourceNames::default()
-      }),
-      None => ResourceNames::default(),
-    };
-    ResourceNames { game, ..names }
-  }
-
-  pub fn game(&self) -> Game {
-    self.game
+      .unwrap_or(SUBMODULE_PATH);
+    Self::load(Path::new(path)).unwrap_or_else(|err| {
+      eprintln!("Failed to load resource names: {err}");
+      ResourceNames::default()
+    })
   }
 
   fn parse(text: &str) -> Result<ResourceNames, String> {
@@ -71,10 +51,7 @@ impl ResourceNames {
         u32::from_str_radix(&hash, 16).map_err(|_| format!("bad hash `{hash}` for `{path}`"))?;
       by_id.insert(id, Rc::from(path));
     }
-    Ok(ResourceNames {
-      by_id,
-      ..Default::default()
-    })
+    Ok(ResourceNames { by_id })
   }
 
   pub fn get(&self, id: u32) -> Option<&str> {
@@ -110,6 +87,11 @@ mod tests {
     assert_eq!(
       names.get(0x7ed253fb),
       Some("$/Ai/StateMachines/babygoth.afsm")
+    );
+    // An Echoes texture.
+    assert_eq!(
+      names.get(0x9d463ae6),
+      Some("$/Worlds2/Temple/common_textures/e_bronze01C.txtr")
     );
   }
 }
