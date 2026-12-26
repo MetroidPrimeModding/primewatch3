@@ -4,8 +4,8 @@ Guidance for Claude Code when working in this repo.
 
 ## What this is
 
-PrimeWatch is a live memory-inspection and 3D-visualization tool for Metroid Prime 1 and, so far
-without a 3D view, Metroid Prime 2: Echoes (GameCube) running in the Dolphin emulator. It attaches
+PrimeWatch is a live memory-inspection and 3D-visualization tool for Metroid Prime 1 and
+Metroid Prime 2: Echoes (GameCube) running in the Dolphin emulator. It attaches
 to a running Dolphin process (or loads a raw memory dump), interprets Dolphin's emulated RAM through a hand-maintained schema of the game's C++ structs
 (`.bs` files under `prime_defs/`), and renders an egui inspector plus a wgpu 3D world view built from
 that live memory.
@@ -49,8 +49,10 @@ If either is not available, and you need to use them, prompt the user to clone t
 - `Game::features()` gates what only works for one game.
 - Echoes loads most enemies from REL modules at varying addresses, so name classes through
   `ClassResolver` (`src/mem/modules.rs`), never by comparing vtable addresses.
-- Material bits differ: `Solid` is bit 19 in Prime 1 and 59 in Echoes. `CMaterialList` in
-  `src/world/collision_mesh.rs` and `MT_SOLID` in the entity drawing are still Prime 1 only.
+- Material bits differ: `Solid` is bit 19 in Prime 1 and 59 in Echoes. `CMaterialList`'s constants
+  are Prime 1's; shared code uses `CMaterialList::solid(game)` and `flipped_tri(game)`.
+- Echoes' 3D view only has the rooms, the player and the game camera so far. Entities need entries
+  in `classify` (`src/world/renderer/entities/mod.rs`) and `GameFeatures::world_entities`.
 
 ## Build & check
 

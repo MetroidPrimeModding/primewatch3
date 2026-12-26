@@ -116,7 +116,10 @@ impl WorldRenderer {
       if let Some(m) = read_transform_member(ctx, &camera, "transform") {
         self.game_cam.transform = m;
       }
-      if let Some(v) = camera.get_member(ctx, "fov").and_then(|m| m.read_f32(ctx)) {
+      if let Some(v) = camera
+        .get_member(ctx, "currentFoV")
+        .and_then(|m| m.read_f32(ctx))
+      {
         self.game_cam.fov = v;
       }
       if let Some(v) = camera

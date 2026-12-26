@@ -10,6 +10,8 @@ struct CGameArea {
   bool loadPaused = mLoadPaused
   EPhase phase = mPhase
   EChain curChain = mCurrentChain
+  // Allocated long before the area has loaded: see `area_is_loaded`.
+  *CPostConstructed postConstructed = mPostConst
 }
 
 // Names are inferred in the decomp from what each streaming step does.

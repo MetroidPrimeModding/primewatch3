@@ -14,11 +14,10 @@ pub enum Game {
 }
 
 /// What PrimeWatch can show for a game beyond the inspector, object list and scripts.
-/// Everything but `world_view` also depends on Prime 1's own structs and game logic.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct GameFeatures {
-  /// The 3D view and the world status table. The next three are drawn in it.
-  pub world_view: bool,
+  /// Entities in the 3D view. The player and the rooms are drawn for every game.
+  pub world_entities: bool,
   pub ball_camera_failsafe: bool,
   pub reposition_failsafe: bool,
   pub shot_path: bool,
@@ -48,7 +47,7 @@ impl Game {
   pub fn features(self) -> GameFeatures {
     let prime1 = self == Game::Prime1;
     GameFeatures {
-      world_view: prime1,
+      world_entities: prime1,
       ball_camera_failsafe: prime1,
       reposition_failsafe: prime1,
       shot_path: prime1,

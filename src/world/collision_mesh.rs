@@ -6,6 +6,7 @@ use glam::{Vec3, Vec4};
 use crate::ctx::Ctx;
 use crate::gl::Vert;
 use crate::gl::shapes;
+use crate::mem::game_version::Game;
 use crate::mem::math_utils::read_vec3_member;
 use crate::structs::prime_structs::GameInstance;
 use crate::world::bvh::{Aabb, Bvh};
@@ -14,8 +15,8 @@ use crate::world::bvh::{Aabb, Bvh};
 /// metaforce's `Runtime/Collision/CMaterialList.hpp` — same `EMaterialTypes`
 /// enum and `1 << material` packing both places). Bits 0-31 are mesh-surface
 /// materials (set on `CAreaOctTree` / `COBBTree` verts, edges, and polys — see
-/// [`load_mesh`], which zero-extends the `u32` material words it reads out of
-/// game memory into this type); bits 32-63 are actor-side tags (`Player`,
+/// [`load_mesh`], which zero-extends Prime 1's `u32` material words into this
+/// type); bits 32-63 are actor-side tags (`Player`,
 /// `Character`, `Trigger`, …) set on a `CPhysicsActor`'s or
 /// `CCollisionPrimitive`'s `material` member. One type either way — the game
 /// has only the one class.
@@ -23,7 +24,12 @@ use crate::world::bvh::{Aabb, Bvh};
 /// A native bitflag newtype rather than a `GameEnum`: the game ORs these
 /// together and tests them with `!!(a & b)`. [`contains`] is that idiom.
 ///
+/// The constants are Prime 1's bits. Echoes moved or replaced some of them, so shared code must
+/// use [`solid`] and [`flipped_tri`]. `FLOOR`, `WALL` and `CEILING` are the same in both.
+///
 /// [`contains`]: CMaterialList::contains
+/// [`solid`]: CMaterialList::solid
+/// [`flipped_tri`]: CMaterialList::flipped_tri
 #[repr(transparent)]
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub struct CMaterialList(pub u64);
@@ -109,6 +115,22 @@ impl CMaterialList {
   pub const NO_PLAYER_COLLISION: CMaterialList = CMaterialList(1u64 << 58);
   pub const SIXTY_THREE: CMaterialList = CMaterialList(1u64 << 63);
 
+  pub fn solid(game: Game) -> CMaterialList {
+    match game {
+      Game::Prime1 => Self::SOLID,
+      Game::Echoes => CMaterialList(1u64 << 59),
+    }
+  }
+
+  /// Set on a triangle whose winding is reversed. Echoes' is `kFlippedTriangle`
+  /// (`CCollisionPrimitiveData.cpp`), the same bit as `NoEdgeCollision`.
+  pub fn flipped_tri(game: Game) -> CMaterialList {
+    match game {
+      Game::Prime1 => Self::FLIPPED_TRI,
+      Game::Echoes => Self::NO_EDGE_COLLISION,
+    }
+  }
+
   /// Is any bit of `flag` set in `self`?
   pub fn contains(self, flag: CMaterialList) -> bool {
     (self.0 & flag.0) != 0
@@ -125,6 +147,8 @@ impl CMaterialList {
 /// [`verts`]: CollisionMesh::verts
 #[derive(Default, Clone)]
 pub struct CollisionMesh {
+  /// Whose numbering `materials` uses.
+  pub game: Game,
   pub raw_verts: Vec<Vec3>,
   pub raw_edges: Vec<[u16; 2]>,
   pub raw_polys: Vec<[u16; 3]>,
@@ -163,7 +187,10 @@ pub fn load_mesh(ctx: &Ctx, area: &GameInstance) -> Option<CollisionMesh> {
     return None;
   }
 
-  let mut res = CollisionMesh::default();
+  let mut res = CollisionMesh {
+    game: ctx.version.game(),
+    ..Default::default()
+  };
 
   // 3. Element counts + sanity gate.
   let mat_count = collision.get_member(ctx, "matCount")?.read_u32(ctx)?;
@@ -182,7 +209,7 @@ pub fn load_mesh(ctx: &Ctx, area: &GameInstance) -> Option<CollisionMesh> {
 
   // 4. Array base addresses. `get_member` auto-derefs the pointer members, so
   //    `.address` is the array base.
-  let material_start = collision.get_member(ctx, "materials")?.address;
+  let materials = collision.get_member(ctx, "materials")?;
   let edge_start = collision.get_member(ctx, "edges")?.address;
   let poly_start = collision.get_member(ctx, "polyEdges")?.address;
   let vert_start = collision.get_member(ctx, "verts")?.address;
@@ -194,10 +221,12 @@ pub fn load_mesh(ctx: &Ctx, area: &GameInstance) -> Option<CollisionMesh> {
   // 5. Fill the raw vecs. Addresses pass straight through — `GameMemory` masks
   //    `& 0x7FFFFFFF` and byte-swaps internally; do not re-do either here.
   for i in 0..mat_count {
-    let a = material_start.wrapping_add(i.wrapping_mul(4));
-    res
-      .materials
-      .push(CMaterialList(mem.read_u32(a).unwrap_or(0) as u64));
+    let material = materials.element(ctx, i);
+    let bits = match materials.element_size(ctx) {
+      8 => material.read_u64(ctx),
+      _ => material.read_u32(ctx).map(u64::from),
+    };
+    res.materials.push(CMaterialList(bits.unwrap_or(0)));
   }
 
   for i in 0..vert_count {
@@ -258,7 +287,7 @@ impl CollisionMesh {
   /// Reconstruct triangle `idx` exactly as the game's `GetMasterListTriangle`
   /// does (`CAreaOctTree.cpp:591-604`, doc §5.2): pick the 3 verts from the
   /// **first two** of the triangle's edges, and swap the first two verts when
-  /// the surface word has bit `0x0200_0000` (`FLIPPED_TRI`).
+  /// the surface word has [`CMaterialList::flipped_tri`].
   ///
   /// This is deliberately *not* the 3-edge walk [`build_vertices`] uses for
   /// rendering — the ray tracer replicates the game's own reconstruction so a
@@ -287,7 +316,7 @@ impl CollisionMesh {
       .unwrap_or(CMaterialList(0));
 
     let vert = |i: u16| self.raw_verts.get(i as usize).copied();
-    let (a, b) = if material.contains(CMaterialList::FLIPPED_TRI) {
+    let (a, b) = if material.contains(CMaterialList::flipped_tri(self.game)) {
       (vert(e0[1])?, vert(e0[0])?)
     } else {
       (vert(e0[0])?, vert(e0[1])?)
@@ -365,7 +394,7 @@ impl CollisionMesh {
       };
 
       // swap if needed
-      if poly_flags.contains(CMaterialList::FLIPPED_TRI) {
+      if poly_flags.contains(CMaterialList::flipped_tri(self.game)) {
         std::mem::swap(&mut i1, &mut i3);
       }
 
@@ -464,9 +493,12 @@ pub fn collision_sphere_verts(center: Vec3, radius: f32) -> Vec<Vert> {
 #[cfg(test)]
 mod tests {
   use super::*;
-  use crate::mem::area_utils::get_areas;
+  use crate::mem::area_utils::{area_is_loaded, get_areas};
   use crate::mem::game_version::GameVersion;
-  use crate::test_support::{load_defs, load_mem1};
+  use crate::mem::globals::get_state_manager;
+  use crate::mem::math_utils::read_transform_member;
+  use crate::test_support::{load_defs, load_defs_for, load_mem1, load_mem1_echoes};
+  use crate::world::ray_trace::{Ray, TriCull, pass_everything, raycast_mesh};
 
   fn single_triangle(mat: CMaterialList) -> CollisionMesh {
     CollisionMesh {
@@ -645,5 +677,89 @@ mod tests {
       }
     }
     eprintln!("load_mesh: {loaded}/{} areas produced a mesh", areas.len());
+  }
+
+  fn load_echoes_meshes() -> Option<Vec<CollisionMesh>> {
+    let mem = load_mem1_echoes()?;
+    let structs = load_defs_for(GameVersion::EchoesNtscU);
+    let ctx = Ctx::new(&structs, &mem, GameVersion::EchoesNtscU);
+    Some(
+      get_areas(&ctx)
+        .iter()
+        .filter(|area| area_is_loaded(&ctx, area) == Some(true))
+        .map(|area| load_mesh(&ctx, area).expect("a loaded area has collision"))
+        .collect(),
+    )
+  }
+
+  #[test]
+  fn echoes_mesh_matches_the_games_triangles() {
+    let Some(meshes) = load_echoes_meshes() else {
+      return;
+    };
+    let [mesh] = meshes.as_slice() else {
+      panic!(
+        "{} areas loaded, expected only Sanctuary Temple",
+        meshes.len()
+      );
+    };
+    assert_eq!(mesh.tri_count(), 2738);
+    let flipped_bit = CMaterialList::flipped_tri(Game::Echoes);
+    let mut flipped_count = 0;
+    for i in 0..mesh.tri_count() {
+      // `CCollisionPrimitiveData::GetTriangle`, which unlike Prime 1's relies on the order
+      // of the second edge.
+      let [e0, e1, _] = mesh.raw_polys[i].map(|e| mesh.raw_edges[e as usize]);
+      let material = mesh.materials[mesh.raw_poly_materials[i] as usize];
+      let indices = if material.contains(flipped_bit) {
+        flipped_count += 1;
+        [e0[1], e0[0], e1[0]]
+      } else {
+        [e0[0], e0[1], e1[1]]
+      };
+      let want = indices.map(|v| mesh.raw_verts[v as usize]);
+      let tri = mesh.master_list_triangle(i).unwrap();
+      assert_eq!(tri.verts, want, "triangle {i}");
+
+      let normal = (want[1] - want[0]).cross(want[2] - want[0]);
+      if let (Some(want), Some(drawn)) = (normal.try_normalize(), mesh.render_tri_normal(i)) {
+        assert!(want.dot(drawn) > 0.99, "triangle {i}: {want} vs {drawn}");
+      }
+      assert!(
+        want
+          .iter()
+          .all(|v| v.cmpge(mesh.min - 0.1).all() && v.cmple(mesh.max + 0.1).all())
+      );
+    }
+    assert!(flipped_count > 0);
+  }
+
+  #[test]
+  fn echoes_player_stands_on_the_floor() {
+    let Some(mem) = load_mem1_echoes() else {
+      return;
+    };
+    let structs = load_defs_for(GameVersion::EchoesNtscU);
+    let ctx = Ctx::new(&structs, &mem, GameVersion::EchoesNtscU);
+    let player = get_state_manager(&ctx)
+      .and_then(|sm| sm.get_member(&ctx, "player"))
+      .unwrap();
+    let pos = read_transform_member(&ctx, &player, "transform")
+      .unwrap()
+      .w_axis
+      .truncate();
+    let meshes = load_echoes_meshes().unwrap();
+    let ray = Ray {
+      origin: pos + Vec3::Z,
+      dir: Vec3::NEG_Z,
+    };
+    let hit = raycast_mesh(&meshes[0], ray, 10.0, &pass_everything, TriCull::FrontOnly)
+      .expect("nothing under the player");
+    assert!(
+      (hit.t - 1.0).abs() < 0.1,
+      "floor {} below the feet",
+      hit.t - 1.0
+    );
+    assert!(hit.material.contains(CMaterialList::FLOOR));
   }
 }

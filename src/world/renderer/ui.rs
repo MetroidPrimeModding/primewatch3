@@ -4,7 +4,7 @@
 //! bodies type-check and run headless (no GPU state, no `Ctx`/`GameInstance`).
 
 use crate::ctx::Ctx;
-use crate::mem::area_utils::get_areas;
+use crate::mem::area_utils::{area_is_loaded, get_areas};
 use crate::mem::game_object_utils::{get_all_loading_datas, object_tag_to_string};
 use crate::mem::resource_names::ResourceNameDisplay;
 use crate::world::collision_failsafe::RepositionOutcome;
@@ -91,11 +91,7 @@ impl WorldRenderer {
             .unwrap_or_else(|| phase.to_string());
 
           let mut occluded_text = "yes";
-          if area
-            .get_member(ctx, "isPostConstructed")
-            .and_then(|m| m.read_bool(ctx))
-            .unwrap_or(false)
-          {
+          if area_is_loaded(ctx, &area) == Some(true) {
             let occluded = walk_member(ctx, &area, &["postConstructed", "occlusionState"])
               .and_then(|m| m.read_u32(ctx))
               .unwrap_or(0);

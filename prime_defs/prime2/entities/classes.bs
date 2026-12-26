@@ -63,7 +63,6 @@ struct CEffect: CActor {}
 struct CElitePirateGrenadeLauncher: CActor {}
 struct CFishCloud: CActor {}
 struct CFishCloudModifier: CActor {}
-struct CGameCamera: CActor {}
 struct CGameHint: CActor {}
 struct CGameLight: CActor {}
 struct CIngExitHostEffect: CActor {}

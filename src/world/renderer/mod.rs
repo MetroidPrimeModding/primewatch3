@@ -395,12 +395,9 @@ impl WorldRenderer {
     let game = ctx.version.game();
     if self.resource_names.game() != game {
       self.resource_names = ResourceNames::load_or_empty(game);
+      self.clear_world();
     }
     let features = game.features();
-    if !features.world_view {
-      self.clear_world();
-      return;
-    }
     self.update_areas(ctx);
     self.move_camera(input);
     self.read_live_state(ctx);
@@ -438,10 +435,11 @@ impl WorldRenderer {
     self.player_translucent_render_buff.clear();
   }
 
-  /// Drops everything read from the last game's world, for a game with no world view.
+  /// Drops everything read from the last game's world, for when another game replaces it.
   fn clear_world(&mut self) {
     self.clear_render_buffers();
     self.mesh_by_mrea.clear();
+    self.gpu_mesh_by_mrea.clear();
     self.obb_mesh_cache.clear();
     self.obb_instances.clear();
     self.position_trail.clear();

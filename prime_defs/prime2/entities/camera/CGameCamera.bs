@@ -1,0 +1,11 @@
+struct CGameCamera: CActor {
+    u16 watchedObject = mWatchedObject
+    CMatrix4f perspectiveMatrix = mPerspectiveMatrix
+    CTransform origXf = mOrigXf
+    f32 currentFoV = mFovInterpolation.mCurrent
+    f32 znear = mZnear
+    f32 zfar = mZfar
+    f32 aspect = mAspect
+    // Where an interpolation is heading, as in Prime 1.
+    f32 fov = mFovInterpolation.mTarget
+}

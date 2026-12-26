@@ -31,13 +31,8 @@ impl MenuBar<'_> {
         egui::Frame::menu(ui.style()).show(ui, |ui| {
           egui::MenuBar::new().ui(ui, |ui| {
             self.source_menu(ui);
-            let game = self.session.version.game();
-            ui.add_enabled_ui(game.features().world_view, |ui| {
-              ui.menu_button("View", |ui| self.world.render_view_menu(ui));
-              self.overlays_menu(ui);
-            })
-            .response
-            .on_disabled_hover_text(format!("There's no 3D view for {} yet", game.label()));
+            ui.menu_button("View", |ui| self.world.render_view_menu(ui));
+            self.overlays_menu(ui);
             self.windows_menu(ui);
             self.settings_menu(ui);
             self.status(ui);
@@ -115,9 +110,14 @@ impl MenuBar<'_> {
   }
 
   fn overlays_menu(&mut self, ui: &mut egui::Ui) {
-    let features = self.session.version.game().features();
+    let game = self.session.version.game();
+    let features = game.features();
     ui.menu_button("Overlays", |ui| {
-      self.world.render_world_object_menus(ui);
+      ui.add_enabled_ui(features.world_entities, |ui| {
+        self.world.render_world_object_menus(ui)
+      })
+      .response
+      .on_disabled_hover_text(format!("Not drawn for {} yet", game.label()));
       ui.checkbox(
         &mut self.world.settings.tri_picker_enabled,
         "Collision triangle picker",

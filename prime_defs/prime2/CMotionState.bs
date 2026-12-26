@@ -1,7 +1,7 @@
 struct CMotionState {
     CVector3f translation = mTranslation
     CQuaternion orientation = mOrientation
-    // Prime 1 stores the momentum here instead.
-    CVector3f velocity = mVelocity
+    // Misnamed in the decomp: `SetMotionState` copies it to `mConstantForce`, as in Prime 1.
+    CVector3f momentum = mVelocity
     CVector3f angularMomentum = mAngularMomentum
 }

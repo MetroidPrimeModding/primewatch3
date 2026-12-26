@@ -91,7 +91,7 @@ impl WorldRenderer {
     let actor_is_solid = entity
       .get_member(ctx, "material")
       .and_then(|m| m.read_u64(ctx))
-      .is_some_and(|mask| CMaterialList(mask).contains(CMaterialList::SOLID));
+      .is_some_and(|mask| CMaterialList(mask).contains(CMaterialList::solid(ctx.version.game())));
 
     if !actor_is_solid {
       return;
@@ -134,10 +134,9 @@ impl WorldRenderer {
     // The OBB group carries its material one pointer deeper; skip the gate for
     // it, as `draw_platform_collision` does for the identical `treeGroup`.
     if shape != PrimShape::Obb {
-      const MT_SOLID: u32 = 19;
       let has_solid = walk_member(ctx, entity, &[member, "material"])
         .and_then(|m| m.read_u64(ctx))
-        .is_some_and(|mask| mask & (1u64 << MT_SOLID) != 0);
+        .is_some_and(|mask| CMaterialList(mask).contains(CMaterialList::solid(ctx.version.game())));
       if !has_solid {
         return;
       }

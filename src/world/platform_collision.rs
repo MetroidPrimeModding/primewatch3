@@ -124,6 +124,7 @@ fn load_obb_tree(ctx: &Ctx, tree: &GameInstance) -> Option<CollisionMesh> {
   let surf_count = surface_materials.len().min(surface_indices.len() / 3);
 
   let mut mesh = CollisionMesh {
+    game: ctx.version.game(),
     raw_verts: verts,
     raw_edges: edges,
     materials: materials
