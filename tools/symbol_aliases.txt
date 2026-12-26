@@ -1,5 +1,5 @@
 # Extra names for decomp symbols that are unnamed, or whose name isn't stable across
-# revisions. Passed to prime-decomp's scripts/export_data_symbols.py by tools/gen_decomp_data.sh.
+# revisions. Passed to the decomps' scripts/export_data_symbols.py by tools/gen_decomp_data.sh.
 #
 # <VERSION> <name PrimeWatch looks up> <decomp symbol name or 0x address>
 
@@ -13,3 +13,8 @@ GM8E01_02 sAllocSpace$CStateManager 0x8045B208
 GM8E01_48 sAllocSpace$CStateManager 0x80459E88
 GM8P01_00 sAllocSpace$CStateManager 0x803E2088
 GM8J01_00 sAllocSpace$CStateManager 0x80443030
+
+# Echoes: the only .bss object of size 0x2950 in every region.
+G2ME01 sAllocSpace$CStateManager 0x803DB6E0
+G2MP01 sAllocSpace$CStateManager 0x803DC900
+G2MJ01 sAllocSpace$CStateManager 0x803DE690

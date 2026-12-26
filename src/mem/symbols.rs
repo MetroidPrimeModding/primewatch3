@@ -93,6 +93,7 @@ pub fn symbols_path(defs_dir: &Path, version: GameVersion) -> PathBuf {
 #[cfg(test)]
 mod tests {
   use super::*;
+  use crate::mem::game_version::Game;
 
   fn load(version: GameVersion) -> Option<SymbolTable> {
     let defs_dir = Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/prime_defs"));
@@ -124,12 +125,16 @@ mod tests {
         "sMainSpace",
         "sAllocSpace$CStateManager",
         "gpMemoryCard",
-        "gpTweakPlayer",
+        "gpGameState",
       ] {
         assert!(symbols.address(name).is_some(), "{v}: {name}");
       }
+      let has_tweaks = symbols.address("gpTweakPlayer").is_some();
+      assert_eq!(has_tweaks, v.game() == Game::Prime1, "{v}");
     }
-    assert!(load(GameVersion::NtscU0_00).is_some());
+    for game in Game::ALL {
+      assert!(load(game.default_version()).is_some());
+    }
   }
 
   /// Addresses PrimeWatch hardcoded before it read them from the decomp.
