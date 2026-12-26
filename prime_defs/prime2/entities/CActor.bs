@@ -1,0 +1,10 @@
+struct CActor: CEntity {
+    CTransform transform = mTransform
+    *CModelData modelData = mModelData
+    CAABB renderBounds = mRenderBounds
+    u64 material = mMaterial
+}
+
+struct CModelData {
+    CVector3f scale = mScale
+}

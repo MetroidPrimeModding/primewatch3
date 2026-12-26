@@ -1,0 +1,84 @@
+struct CPlayer: CPhysicsActor {
+    EPlayerMovementState movementState = mMovementState
+    f32 sjTimer = mSjTimer
+    f32 startingJumpTimeout = mStartingJumpTimeout
+    f32 minJumpTimeout = mMinJumpTimeout
+    i32 jumpPresses = mJumpPresses
+    ESurfaceRestraints surfaceRestraint = mSurfaceRestraint
+    CAABB fpBounds = mFpBounds
+    EPlayerCameraState cameraState = mCameraState
+    EPlayerMorphBallState morphState = mMorphBallState
+    EPlayerMorphBallState spawnedMorphBallState = mSpawnedMorphBallState
+    f32 fallingTime = mFallingTime
+    EPlayerOrbitState orbitState = mOrbitState
+    EPlayerOrbitType orbitType = mOrbitType
+    u32 orbitRequest = mOrbitRequest
+    CVector3f orbitPoint = mOrbitPoint
+    CVector3f orbitVector = mOrbitVector
+    EPlayerZoneInfo orbitZoneMode = mOrbitZoneMode
+    EPlayerZoneType orbitZoneType = mOrbitZoneType
+    bool orbitLockEstablished = mOrbitLockEstablished
+    bool sidewaysDashing = mSidewaysDashing
+    f32 strafeInputAtDash = mStrafeInputAtDash
+    f32 dashTimer = mDashTimer
+    f32 dashButtonHoldTime = mDashButtonHoldTime
+    bool doneSidewaysDashing = mDoneSidewaysDashing
+    f32 dashSpeedMultiplier = mDashSpeedMultiplier
+    EPlayerScanState scanState = mScanState
+    f32 scanningTime = mScanningTime
+    f32 curScanTime = mCurScanTime
+    EGrappleState grappleState = mGrappleState
+    f32 grappleSwingTimer = mGrappleSwingTimer
+    CVector3f grappleSwingAxis = mGrappleSwingAxis
+    f32 moveSpeed = mMoveSpeed
+    f32 flatMoveSpeed = mFlatMoveSpeed
+    CVector3f lookDir = mLookDir
+    CVector3f moveDir = mMoveDir
+    CVector3f leaveMorphDir = mLeaveMorphDir
+    CVector3f lastPosForDirCalc = mLastPosForDirCalc
+    CVector3f gunDir = mGunDir
+    f32 frozenTimeout = mFrozenTimeout
+    i32 iceBreakJumps = mIceBreakJumps
+    f32 eyeZBias = mEyeZBias
+    u32 bombJumpCount = mBombJumpCount
+    i32 bombJumpCheckDelayFrames = mBombJumpCheckDelayFrames
+    bool visorChangeRequested = mVisorChangeRequested
+    bool showCrosshairs = mDrawCrosshairs
+    bool canEnterMorphBall = mCanEnterMorphBall
+    bool canLeaveMorphBall = mCanLeaveMorphBall
+    bool spiderBallControlXY = mSpiderBallControlXY
+    bool controlDirOverride = mControlDirectionOverridden
+    bool slidingOnWall = mSlidingOnWall
+    bool hitWall = mHitWallDuringMove
+    bool selectFluidBallSound = mSelectFluidBallSound
+    bool stepCameraZBiasDirty = mStepCameraZBiasDirty
+    bool extendTargetDistance = mExtendTargetDistance
+    bool interpolatingControlDir = mInterpolatingControlDir
+    bool outOfBallLookAtHint = mOutOfBallLookAtHint
+    bool aimingAtProjectile = mAimingAtProjectile
+    bool aligningGrappleSwingTurn = mAligningGrappleSwingTurn
+    bool newScanScanning = mNewScanScanning
+    bool overrideRadarRadius = mOverrideRadarRadius
+    bool noDamageLoopSfx = mNoDamageLoopSfx
+    bool outOfBallLookAtHintActor = mOutOfBallLookAtHintActor
+}
+
+enum EPlayerMovementState: u32 { OnGround, Jump, ApplyJump, Falling, FallingMorphed }
+
+enum ESurfaceRestraints: u32 { Normal, Air, Ice, Organic, Water, Phazon, Lava, Shrubbery }
+
+enum EPlayerCameraState: u32 { FirstPerson, Ball, MorphBall, Transitioning, MorphBallTransition, Spawned }
+
+enum EPlayerMorphBallState: u32 { Unmorphed, Morphed, Morphing, Unmorphing }
+
+enum EPlayerOrbitState: u32 { NoOrbit, OrbitObject, OrbitPoint, OrbitCarcass, ForcedOrbitObject, Grapple }
+
+enum EPlayerOrbitType: u32 { Close, Far, Default }
+
+enum EPlayerZoneInfo: u32 { Targeting, Scan }
+
+enum EPlayerZoneType: u32 { Always = -1, Box, Ellipse }
+
+enum EPlayerScanState: u32 { NotScanning, Scanning, ScanComplete }
+
+enum EGrappleState: u32 { None, Firing, Pull, Swinging, JumpOff }

@@ -37,13 +37,9 @@ impl<'a> Ctx<'a> {
     self.symbols()?.address(name)
   }
 
-  pub fn vtable_class(&self, vtable: u32) -> Option<&'a str> {
-    self.symbols()?.vtable_class(vtable)
-  }
-
   /// `None` while `structs` is still loaded for another revision (the app relinks the
   /// frame `version` changes), so no address is ever read with the wrong revision's table.
-  fn symbols(&self) -> Option<&'a SymbolTable> {
+  pub fn symbols(&self) -> Option<&'a SymbolTable> {
     if self.structs.version != self.version {
       return None;
     }

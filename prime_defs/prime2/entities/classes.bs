@@ -1,0 +1,300 @@
+// Every other entity class, for its name and base class. Give one its own file when it
+// gets members. Taken from the decomp's G2ME01 layouts.
+
+// CEntity
+struct CGrappleArm: CEntity {}
+struct CPlayerBodyController: CEntity {}
+struct CPlayerGunBase: CEntity {}
+struct CScriptActorKeyframe: CEntity {}
+struct CScriptActorRotate: CEntity {}
+struct CScriptAdvancedCounter: CEntity {}
+struct CScriptAreaDamage: CEntity {}
+struct CScriptAreaProperties: CEntity {}
+struct CScriptCameraBlurKeyframe: CEntity {}
+struct CScriptCameraFilterKeyframe: CEntity {}
+struct CScriptCameraShaker: CEntity {}
+struct CScriptColorModulate: CEntity {}
+struct CScriptConditionalRelay: CEntity {}
+struct CScriptControllerAction: CEntity {}
+struct CScriptCounter: CEntity {}
+struct CScriptDarkSamusBattleStage: CEntity {}
+struct CScriptDistanceFog: CEntity {}
+struct CScriptForgottenObject: CEntity {}
+struct CScriptGenerator: CEntity {}
+struct CScriptGuiPlayerJoinManager: CEntity {}
+struct CScriptGuiWidget: CEntity {}
+struct CScriptHUDMemo: CEntity {}
+struct CScriptLayerController: CEntity {}
+struct CScriptMemoryRelay: CEntity {}
+struct CScriptMidi: CEntity {}
+struct CScriptPathCamera: CEntity {}
+struct CScriptPickupGenerator: CEntity {}
+struct CScriptPlayerStateChange: CEntity {}
+struct CScriptPortalTransition: CEntity {}
+struct CScriptRandomRelay: CEntity {}
+struct CScriptRelay: CEntity {}
+struct CScriptRipple: CEntity {}
+struct CScriptRoomAcoustics: CEntity {}
+struct CScriptRsfAudio: CEntity {}
+struct CScriptRubiksPuzzle: CEntity {}
+struct CScriptSequenceTimer: CEntity {}
+struct CScriptSoundModifier: CEntity {}
+struct CScriptSpawnPoint: CEntity {}
+struct CScriptStreamedMusic: CEntity {}
+struct CScriptSwitch: CEntity {}
+struct CScriptTeamAiMgr: CEntity {}
+struct CScriptTimeKeyframe: CEntity {}
+struct CScriptTimer: CEntity {}
+struct CScriptWorldTeleporter: CEntity {}
+
+// CPlayerGunBase
+struct CPlayerGun: CPlayerGunBase {}
+
+// CScriptGuiWidget
+struct CScriptGuiMenu: CScriptGuiWidget {}
+struct CScriptGuiSlider: CScriptGuiWidget {}
+
+// CActor
+struct CBacteriaSwarm: CActor {}
+struct CDamageEffect: CActor {}
+struct CDigitalGuardianKneeArmor: CActor {}
+struct CEchoTarget: CActor {}
+struct CEffect: CActor {}
+struct CElitePirateGrenadeLauncher: CActor {}
+struct CFishCloud: CActor {}
+struct CFishCloudModifier: CActor {}
+struct CGameCamera: CActor {}
+struct CGameHint: CActor {}
+struct CGameLight: CActor {}
+struct CIngExitHostEffect: CActor {}
+struct CIngMiniPortalAttack: CActor {}
+struct CIngSnatchingSwarm: CActor {}
+struct CMediumIngTentacle: CActor {}
+struct CRezbitEffect: CActor {}
+struct CScriptAIHint: CActor {}
+struct CScriptAiJumpPoint: CActor {}
+struct CScriptCamera: CActor {}
+struct CScriptCameraPitch: CActor {}
+struct CScriptCannonBall: CActor {}
+struct CScriptCoverPoint: CActor {}
+struct CScriptDamageableTrigger: CActor {}
+struct CScriptEMPulse: CActor {}
+struct CScriptEffect: CActor {}
+struct CScriptFogOverlay: CActor {}
+struct CScriptFrontEndDataNetwork: CActor {}
+struct CScriptGrapplePoint: CActor {}
+struct CScriptGuiScreen: CActor {}
+struct CScriptHUDHint: CActor {}
+struct CScriptPathMeshCtrl: CActor {}
+struct CScriptPickup: CActor {}
+struct CScriptPlayerProxy: CActor {}
+struct CScriptPlayerTurret: CActor {}
+struct CScriptPointOfInterest: CActor {}
+struct CScriptRepulsor: CActor {}
+struct CScriptRiftPortal: CActor {}
+struct CScriptSafeZoneCrystal: CActor {}
+struct CScriptShadowProjector: CActor {}
+struct CScriptSkyRipple: CActor {}
+struct CScriptSound: CActor {}
+struct CScriptSpecialFunction: CActor {}
+struct CScriptSpiderBallAttractionSurface: CActor {}
+struct CScriptSpindleCamera: CActor {}
+struct CScriptStreamedMovie: CActor {}
+struct CScriptSubtitle: CActor {}
+struct CScriptSurfaceCamera: CActor {}
+struct CScriptTargetingPoint: CActor {}
+struct CScriptTextPane: CActor {}
+struct CScriptTrigger: CActor {}
+struct CScriptVisorFlare: CActor {}
+struct CScriptVisorGoo: CActor {}
+struct CScriptWaypoint: CActor {}
+struct CShadowDecoy: CActor {}
+struct CShockWave: CActor {}
+struct CSnakeWeedSwarm: CActor {}
+struct CSpankWeedCollisionActor: CActor {}
+struct CSplinterCable: CActor {}
+struct CSplitterBeamEffect: CActor {}
+struct CSwarmBasics: CActor {}
+struct CUnknownActor137: CActor {}
+struct CWeapon: CActor {}
+
+// CEffect
+struct CCollisionTracker: CEffect {}
+struct CExplosion: CEffect {}
+struct CHUDBillboardEffect: CEffect {}
+struct CIceImpact: CEffect {}
+struct CSurfaceParticleEffect: CEffect {}
+
+// CGameCamera
+struct CBallCamera: CGameCamera {}
+struct CCinematicCamera: CGameCamera {}
+struct CFirstPersonCamera: CGameCamera {}
+struct CFixedCamera: CGameCamera {}
+struct CInterpolationCamera: CGameCamera {}
+struct CPathCamera: CGameCamera {}
+struct CSpindleCamera: CGameCamera {}
+struct CSurfaceCamera: CGameCamera {}
+
+// CGameHint
+struct CScriptCameraHint: CGameHint {}
+struct CScriptControlHint: CGameHint {}
+struct CScriptPlayerHint: CGameHint {}
+
+// CGameLight
+struct CScriptDynamicLight: CGameLight {}
+
+// CScriptDamageableTrigger
+struct CScriptDamageableTriggerOrientated: CScriptDamageableTrigger {}
+
+// CScriptGuiScreen
+struct CScriptGuiFrontEndScreen: CScriptGuiScreen {}
+
+// CScriptTrigger
+struct CScriptSteam: CScriptTrigger {}
+struct CScriptTriggerEllipsoid: CScriptTrigger {}
+struct CScriptTriggerOrientated: CScriptTrigger {}
+struct CScriptWater: CScriptTrigger {}
+
+// CScriptTriggerEllipsoid
+struct CScriptSafeZone: CScriptTriggerEllipsoid {}
+
+// CScriptTriggerOrientated
+struct CScriptBallTrigger: CScriptTriggerOrientated {}
+
+// CScriptWaypoint
+struct CScriptAIWaypoint: CScriptWaypoint {}
+struct CScriptCameraWaypoint: CScriptWaypoint {}
+struct CScriptSpiderBallWaypoint: CScriptWaypoint {}
+
+// CSwarmBasics
+struct CEmperorIngStage3Swarm: CSwarmBasics {}
+struct CFlyerSwarm: CSwarmBasics {}
+struct CIngBlobSwarm: CSwarmBasics {}
+struct CMetareeSwarm: CSwarmBasics {}
+struct CPlantScarabSwarm: CSwarmBasics {}
+
+// CWeapon
+struct CBlackHole: CWeapon {}
+struct CBomb: CWeapon {}
+struct CBouncingBomb: CWeapon {}
+struct CGameProjectile: CWeapon {}
+struct CHomingBlob: CWeapon {}
+struct CPowerBomb: CWeapon {}
+struct CScattershotProjectile: CWeapon {}
+
+// CGameProjectile
+struct CBeamProjectile: CGameProjectile {}
+struct CEnergyProjectile: CGameProjectile {}
+
+// CBeamProjectile
+struct CElectricBeamProjectile: CBeamProjectile {}
+struct CPlasmaProjectile: CBeamProjectile {}
+
+// CPlasmaProjectile
+struct CSandBossChargeBeam: CPlasmaProjectile {}
+
+// CEnergyProjectile
+struct CAnnihilatorProjectile: CEnergyProjectile {}
+struct CDarkCommandoChargeBeam: CEnergyProjectile {}
+struct CDigitalGuardianProjectile: CEnergyProjectile {}
+struct CFreezeBeamProjectile: CEnergyProjectile {}
+struct CLightComboProjectile: CEnergyProjectile {}
+struct CPowerBombProjectile: CEnergyProjectile {}
+struct CSonicProjectile: CEnergyProjectile {}
+struct CTargetableProjectile: CEnergyProjectile {}
+
+// CPhysicsActor
+struct CAi: CPhysicsActor {}
+struct CAmbientAI: CPhysicsActor {}
+struct CBoostBallGuardian: CPhysicsActor {}
+struct CBouncyGrenade: CPhysicsActor {}
+struct CCollisionActor: CPhysicsActor {}
+struct CDarkSamusBoostBall: CPhysicsActor {}
+struct CEmperorIngStage1Tip: CPhysicsActor {}
+struct CGrenchlerTail: CPhysicsActor {}
+struct CIngPuddle: CPhysicsActor {}
+struct CSandwormEye: CPhysicsActor {}
+struct CScriptActor: CPhysicsActor {}
+struct CScriptCoin: CPhysicsActor {}
+struct CScriptDebris: CPhysicsActor {}
+struct CScriptDestructibleBarrier: CPhysicsActor {}
+struct CScriptDock: CPhysicsActor {}
+struct CScriptDoor: CPhysicsActor {}
+struct CScriptPlatform: CPhysicsActor {}
+struct CSporbNeedle: CPhysicsActor {}
+
+// CAi
+struct CAIMannedTurret: CAi {}
+struct CPatterned: CAi {}
+
+// CPatterned
+struct CAtomicAlpha: CPatterned {}
+struct CAtomicBeta: CPatterned {}
+struct CBlogg: CPatterned {}
+struct CChozoGhost: CPatterned {}
+struct CCommandoPirate: CPatterned {}
+struct CDarkCommando: CPatterned {}
+struct CDarkSamus: CPatterned {}
+struct CDarkTrooper: CPatterned {}
+struct CDigitalGuardian: CPatterned {}
+struct CDigitalGuardianHead: CPatterned {}
+struct CElitePirate: CPatterned {}
+struct CEmperorIngStage1: CPatterned {}
+struct CEmperorIngStage2Tentacle: CPatterned {}
+struct CEmperorIngStage3: CPatterned {}
+struct CEyeBall: CPatterned {}
+struct CFlyingPirate: CPatterned {}
+struct CGlowbug: CPatterned {}
+struct CGrenchler: CPatterned {}
+struct CGunTurretBase: CPatterned {}
+struct CGunTurretTop: CPatterned {}
+struct CIng: CPatterned {}
+struct CIngBoostBallGuardian: CPatterned {}
+struct CIngSpaceJumpGuardian: CPatterned {}
+struct CIngSpiderballGuardian: CPatterned {}
+struct CKrocuss: CPatterned {}
+struct CLumite: CPatterned {}
+struct CMediumIng: CPatterned {}
+struct CMetaree: CPatterned {}
+struct CMetroid: CPatterned {}
+struct CMinorIng: CPatterned {}
+struct CMysteryFlyer: CPatterned {}
+struct CPuddleSpore: CPatterned {}
+struct CPuffer: CPatterned {}
+struct CRezbit: CPatterned {}
+struct CRipper: CPatterned {}
+struct CSandBoss: CPatterned {}
+struct CSandworm: CPatterned {}
+struct CShredder: CPatterned {}
+struct CShrieker: CPatterned {}
+struct CSpacePirate: CPatterned {}
+struct CSpankWeed: CPatterned {}
+struct CSplinter: CPatterned {}
+struct CSplitterCommandModule: CPatterned {}
+struct CSplitterMainChassis: CPatterned {}
+struct CSporbBase: CPatterned {}
+struct CSporbProjectile: CPatterned {}
+struct CSporbTop: CPatterned {}
+struct CStoneToad: CPatterned {}
+struct CSwampBossStage1: CPatterned {}
+struct CSwampBossStage2: CPatterned {}
+struct CTryclops: CPatterned {}
+struct CWallCrawler: CPatterned {}
+struct CWispTentacle: CPatterned {}
+
+// CMetroid
+struct CBabyMetroid: CMetroid {}
+
+// CWallCrawler
+struct CKralee: CWallCrawler {}
+struct COctapedeSegment: CWallCrawler {}
+struct CParasite: CWallCrawler {}
+struct CPillBug: CWallCrawler {}
+struct CWallWalker: CWallCrawler {}
+
+// CBouncyGrenade
+struct CCommandoPirateGrenade: CBouncyGrenade {}
+struct CDarkCommandoGrenade: CBouncyGrenade {}
+
+// CScriptActor
+struct CScriptPlayerActor: CScriptActor {}

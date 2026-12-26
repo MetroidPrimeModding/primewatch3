@@ -6,6 +6,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use crate::ctx::Ctx;
 use crate::inspector::Inspector;
 use crate::mem::game_object_utils::TUniqueID;
+use crate::mem::modules::ClassResolver;
 use crate::object_filter::ObjectFilter;
 use crate::structs::prime_structs::GameInstance;
 
@@ -99,11 +100,12 @@ impl ObjectsWindow {
       uid_to_entity.insert(uid, entity);
     }
 
-    // Accumulate never-before-seen vtable addresses. The
-    // `> 0x80000000 && < 0x80700000` window skips the "not up to date yet"
-    // sub-0x80000000 garbage.
+    // Accumulate never-before-seen vtable addresses: those in the DOL or in a loaded
+    // module, to skip whatever a half-updated entity points at.
+    let resolver = ClassResolver::new(ctx);
     for &vtable in vtables.keys() {
-      if ctx.vtable_class(vtable).is_none() && vtable > 0x8000_0000 && vtable < 0x8070_0000 {
+      let in_dol = vtable > 0x8000_0000 && vtable < 0x8070_0000;
+      if resolver.class(vtable).is_none() && (in_dol || resolver.module(vtable).is_some()) {
         unknown_vtables.insert(vtable);
       }
     }
@@ -130,13 +132,14 @@ impl ObjectsWindow {
           ui.ctx().copy_text(clip);
         }
 
-        // "List of types" 4-col table.
+        // "List of types" 5-col table.
         egui::CollapsingHeader::new("List of types").show(ui, |ui| {
           egui::Grid::new("objects_vtables")
             .striped(true)
             .show(ui, |ui| {
               ui.label("address");
               ui.label("name");
+              ui.label("module");
               ui.label("active");
               ui.label("inactive");
               ui.end_row();
@@ -147,7 +150,8 @@ impl ObjectsWindow {
                 {
                   ui.ctx().copy_text(format!("{{0x{vtable:08x}, \"\"}},"));
                 }
-                ui.label(ctx.vtable_class(vtable).unwrap_or("unknown"));
+                ui.label(resolver.class(vtable).unwrap_or("unknown"));
+                ui.label(resolver.module(vtable).unwrap_or_default());
                 ui.label(active.to_string());
                 ui.label(inactive.to_string());
                 ui.end_row();
@@ -200,12 +204,23 @@ impl ObjectsWindow {
                     .and_then(|m| m.read_string(ctx))
                     .unwrap_or_default();
 
-                  let probe = format!("#{eid:08x}#{eid:08}@{}&{}", entity.type_name, name);
+                  // An entity whose class isn't known can still be told apart by its module.
+                  let module = entity
+                    .get_member(ctx, "vtable")
+                    .and_then(|m| m.read_u32(ctx))
+                    .filter(|&vtable| resolver.class(vtable).is_none())
+                    .and_then(|vtable| resolver.module(vtable));
+                  let class = match module {
+                    Some(module) => format!("{} ({module})", entity.type_name),
+                    None => entity.type_name.to_string(),
+                  };
+
+                  let probe = format!("#{eid:08x}#{eid:08}@{class}&{name}");
                   if !filter.passes(&probe) {
                     continue;
                   }
 
-                  let resp = ui.selectable_label(false, entity.type_name.as_ref());
+                  let resp = ui.selectable_label(false, class);
                   if resp.clicked() {
                     if let Some(watch) = watched.iter_mut().find(|w| w.eid == eid) {
                       watch.last_known_uid = uid;
@@ -291,6 +306,45 @@ impl ObjectsWindow {
         i += 1;
       } else {
         watched.remove(i);
+      }
+    }
+  }
+}
+
+#[cfg(test)]
+mod tests {
+  use super::*;
+  use crate::mem::game_object_utils::get_all_objects;
+  use crate::mem::game_version::GameVersion;
+  use crate::test_support::{load_defs_for, load_mem1, load_mem1_echoes};
+
+  /// Echoes entities have no `name`, among others.
+  #[test]
+  fn draws_either_games_entities() {
+    for mem in [load_mem1(), load_mem1_echoes()].into_iter().flatten() {
+      let version = GameVersion::detect(&mem).unwrap();
+      let structs = load_defs_for(version);
+      let ctx = Ctx::new(&structs, &mem, version);
+      let objects = get_all_objects(&ctx);
+      let mut window = ObjectsWindow {
+        show_active_only: false,
+        ..Default::default()
+      };
+      let entity = objects.values().next().unwrap();
+      window.watched.push(WatchedEditorId {
+        eid: entity
+          .member(&ctx, "editorID")
+          .read_u32(&ctx)
+          .unwrap_or_default(),
+        last_known_uid: 0,
+        type_name: entity.type_name.to_string(),
+      });
+      let egui_ctx = egui::Context::default();
+      for _ in 0..2 {
+        let mut output = egui_ctx.run_ui(egui::RawInput::default(), |ui| {
+          window.render(ui.ctx(), &ctx, &Inspector::new(), &objects);
+        });
+        output.textures_delta.clear();
       }
     }
   }

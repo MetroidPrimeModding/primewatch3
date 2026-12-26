@@ -9,6 +9,7 @@ use std::collections::BTreeMap;
 
 use crate::ctx::Ctx;
 use crate::mem::globals::{get_main, get_state_manager};
+use crate::mem::modules::ClassResolver;
 use crate::structs::prime_structs::GameInstance;
 
 /// The per-area object id used as the `CObjectList` slot index.
@@ -21,7 +22,7 @@ const LIST_END: u16 = 0xFFFF;
 /// the intrusive linked list of `SObjectListEntry` slots starting at `firstID`,
 /// stopping at `0xFFFF` or after `size + 1` iterations (a "bad timing"
 /// emergency break). Each slot's `entity` (`*CEntity` auto-deref) is retyped to
-/// its concrete class when the decomp names the vtable at `+0x0` for this revision
+/// its concrete class when the decomp names the vtable at `+0x0` (see [`ClassResolver`])
 /// *and* that class is a real `.bs` struct.
 ///
 /// Returns a `BTreeMap` (not a `HashMap`): the world renderer's translucent pass has no depth write and
@@ -51,6 +52,7 @@ pub fn get_all_objects(ctx: &Ctx) -> BTreeMap<TUniqueID, GameInstance> {
     return objects;
   };
 
+  let resolver = ClassResolver::new(ctx);
   let mut count: u32 = 0;
   let mut current_id: u16 = first;
   while current_id != LIST_END {
@@ -71,7 +73,7 @@ pub fn get_all_objects(ctx: &Ctx) -> BTreeMap<TUniqueID, GameInstance> {
       break;
     };
 
-    if let Some(name) = ctx.vtable_class(vtable)
+    if let Some(name) = resolver.class(vtable)
       && let Some(game_struct) = ctx.structs.get_struct_by_name(name)
     {
       entity.type_name = game_struct.name.clone();
@@ -186,7 +188,7 @@ mod tests {
   use crate::mem::game_memory::GameMemory;
   use crate::mem::game_version::GameVersion;
   use crate::structs::prime_structs::{GameMember, GameStruct, GameStructs};
-  use crate::test_support::{load_defs, load_mem1};
+  use crate::test_support::{load_defs, load_defs_for, load_mem1, load_mem1_echoes};
 
   #[test]
   fn object_list_entry_resolves_as_struct_with_stride_8() {
@@ -234,6 +236,49 @@ mod tests {
     let (&id, inst) = objects.iter().next().unwrap();
     let looked_up = get_object_by_entity_id(&ctx, id).expect("lookup by id");
     assert_eq!(looked_up.address, inst.address);
+  }
+
+  #[test]
+  fn walks_an_echoes_dump() {
+    let Some(mem) = load_mem1_echoes() else {
+      return;
+    };
+    let version = GameVersion::detect(&mem).unwrap();
+    assert_eq!(version, GameVersion::EchoesNtscU);
+    let structs = load_defs_for(version);
+    let ctx = Ctx::new(&structs, &mem, version);
+
+    let sm = get_state_manager(&ctx).unwrap();
+    let count = sm
+      .member(&ctx, "allObjects")
+      .member(&ctx, "size")
+      .read_u16(&ctx);
+    let objects = get_all_objects(&ctx);
+    assert_eq!(Some(objects.len() as u16), count);
+    for (&slot, e) in &objects {
+      let uid = e.member(&ctx, "uniqueID").read_u16(&ctx).unwrap();
+      assert_eq!(uid & 0x3FF, slot, "{}", e.type_name);
+    }
+
+    let of = |class: &str| {
+      objects
+        .values()
+        .filter(|e| e.type_name.as_ref() == class)
+        .collect::<Vec<_>>()
+    };
+    let player = sm.member(&ctx, "player");
+    assert_eq!(of("CPlayer")[0].address, player.address);
+    // From a REL module.
+    assert_eq!(of("CSplitterMainChassis").len(), 2);
+    assert!(of("CSplitterMainChassis")[0].extends_class(&ctx, "CPatterned"));
+
+    // Classes left as `CEntity` are only those the decomp hasn't named.
+    let resolver = ClassResolver::new(&ctx);
+    for e in of("CEntity") {
+      let vtable = e.member(&ctx, "vtable").read_u32(&ctx).unwrap();
+      assert_eq!(resolver.class(vtable), None);
+      assert!(resolver.module(vtable).is_some());
+    }
   }
 
   #[test]

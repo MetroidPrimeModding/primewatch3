@@ -8,12 +8,13 @@ use crate::structs::prime_structs::GameStructs;
 
 /// The real `.bs` schema from this crate's `prime_defs/`.
 pub fn load_defs() -> GameStructs {
+  load_defs_for(GameVersion::default())
+}
+
+pub fn load_defs_for(version: GameVersion) -> GameStructs {
   let mut structs = GameStructs::new_empty();
   structs
-    .load_from_dir(
-      concat!(env!("CARGO_MANIFEST_DIR"), "/prime_defs"),
-      GameVersion::default(),
-    )
+    .load_from_dir(concat!(env!("CARGO_MANIFEST_DIR"), "/prime_defs"), version)
     .expect("load prime_defs");
   structs
 }
@@ -34,6 +35,11 @@ pub fn load_dump(env_var: &str, file_name: &str) -> Option<GameMemory> {
 
 pub fn load_mem1() -> Option<GameMemory> {
   load_dump("PRIMEWATCH_MEM1_RAW", "mem1.raw")
+}
+
+/// A G2ME01 dump taken in Sanctuary Temple.
+pub fn load_mem1_echoes() -> Option<GameMemory> {
+  load_dump("PRIMEWATCH_MEM1_ECHOES_RAW", "mem1_echoes_sanc_temple.raw")
 }
 
 pub fn approx(a: Vec3, b: Vec3) {

@@ -1,0 +1,5 @@
+struct CCameraManager {
+    i16 curCameraId = mCurCameraId
+    *CFirstPersonCamera fpCamera = mFpCamera
+    *CBallCamera ballCamera = mBallCamera
+}

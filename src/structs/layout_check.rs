@@ -1,5 +1,5 @@
-//! Validates every `.bs` member against the decomp's DWARF layouts
-//! (`prime_defs/layouts/GM8E01_00.json.gz`).
+//! Validates every `.bs` member against the decomps' DWARF layouts
+//! (`prime_defs/layouts/`), for each game's default revision and every Echoes region.
 //!
 //! `= field` members get their offset from DWARF, so this mostly checks that their
 //! `.bs` type fits the field; literal offsets are checked for position too. Either way
@@ -16,7 +16,7 @@
 
 use super::layouts::{BitData, LayoutDb, StructDef, TypeRef, short_name};
 use super::prime_structs::{GameMember, GameStruct, GameStructs, primitive_size};
-use crate::mem::game_version::GameVersion;
+use crate::mem::game_version::{Game, GameVersion};
 use std::fmt::Write;
 use std::rc::Rc;
 
@@ -465,17 +465,80 @@ fn format_report(r: &Report) -> String {
   s
 }
 
-#[test]
-fn bs_offsets_match_gm8e01_00_dwarf() {
+fn assert_offsets_match(version: GameVersion) {
   let defs_dir = concat!(env!("CARGO_MANIFEST_DIR"), "/prime_defs");
-  let db = LayoutDb::load(std::path::Path::new(defs_dir), GameVersion::NtscU0_00).unwrap();
+  let db = LayoutDb::load(std::path::Path::new(defs_dir), version).unwrap();
   let mut structs = GameStructs::new_empty();
   structs
-    .load_from_dir(defs_dir, GameVersion::NtscU0_00)
+    .load_from_dir(defs_dir, version)
     .expect("load prime_defs");
 
   let report = run(&db, &structs);
   let text = format_report(&report);
   println!("{text}");
   assert!(report.mismatches.is_empty(), "{text}");
+}
+
+#[test]
+fn bs_offsets_match_gm8e01_00_dwarf() {
+  assert_offsets_match(GameVersion::NtscU0_00);
+}
+
+#[test]
+fn bs_offsets_match_echoes_dwarf() {
+  for version in Game::Echoes.versions() {
+    assert_offsets_match(version);
+  }
+}
+
+/// Members read by Rust that runs for every game. Missing ones read as `None`, so without
+/// this a renamed or forgotten one would just look like an empty window.
+#[test]
+fn every_game_has_the_members_shared_code_reads() {
+  const SHARED: &[(&str, &[&str])] = &[
+    (
+      "CStateManager",
+      &["allObjects", "player", "world", "cameraManager"],
+    ),
+    ("CObjectList", &["firstID", "size", "list"]),
+    ("SObjectListEntry", &["entity", "next"]),
+    ("CEntity", &["vtable", "active", "editorID", "uniqueID"]),
+    ("CActor", &["transform", "renderBounds", "material"]),
+    (
+      "CPhysicsActor",
+      &[
+        "mass",
+        "velocity",
+        "orientation",
+        "collisionPrimitive",
+        "primitiveOffset",
+        "baseBoundingBox",
+        "lastNonCollidingState",
+      ],
+    ),
+    ("CPlayer", &["movementState", "morphState", "lookDir"]),
+    ("CCameraManager", &["curCameraId", "ballCamera"]),
+    ("CWorld", &["areas"]),
+    ("CGameArea", &["mrea", "aabb", "curChain", "phase"]),
+    ("CMain", &["globalObjects"]),
+    ("CGameState", &["playtime"]),
+  ];
+  let defs_dir = concat!(env!("CARGO_MANIFEST_DIR"), "/prime_defs");
+  for game in Game::ALL {
+    let mut structs = GameStructs::new_empty();
+    structs
+      .load_from_dir(defs_dir, game.default_version())
+      .unwrap();
+    for (name, members) in SHARED {
+      let s = structs
+        .get_struct_by_name(name)
+        .unwrap_or_else(|| panic!("{game:?} has no {name}"));
+      for member in *members {
+        assert!(
+          s.get_member_by_name(&structs, member).is_some(),
+          "{game:?}: {name}.{member}"
+        );
+      }
+    }
+  }
 }

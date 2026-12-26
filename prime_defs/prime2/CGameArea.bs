@@ -1,0 +1,43 @@
+struct CGameArea {
+  u32 vtable = __vptr$
+  u32 selfIDX = mSelfIdx
+  u32 nameStrg = mNameSTRG
+  CTransform transform = mTransform
+  CAABB aabb = mBounds
+  u32 mrea = mAreaAssetId
+  u32 areaID = mAreaSaveId
+  bool active = mActive
+  bool loadPaused = mLoadPaused
+  EPhase phase = mPhase
+  EChain curChain = mCurrentChain
+}
+
+// Names are inferred in the decomp from what each streaming step does.
+enum EPhase {
+  Allocate,
+  ReadDependencies,
+  PrepareDependencies,
+  WaitForDependencies,
+  LoadHeader,
+  LoadSectionSizes,
+  ReserveSections,
+  LoadDataSections,
+  WaitForData,
+  WaitForValidation,
+  FinishDependencies,
+  PostConstruct,
+  LoadScriptObjects,
+  FinishScriptObjects,
+  Unknown14,
+  Unknown15,
+  Loaded
+}
+
+enum EChain {
+  Invalid = -1,
+  ToDeallocate,
+  Deallocated,
+  Loading,
+  Alive,
+  AliveJudgement
+}

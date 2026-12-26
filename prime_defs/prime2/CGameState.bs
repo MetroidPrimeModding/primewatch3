@@ -1,0 +1,11 @@
+struct CGameState {
+    u32 mlvlID = mWorldId
+    rstl::vector2<CWorldState> worldStates = mWorldStates
+    f64 playtime = mTotalPlayTime
+    bool hardMode = mHardMode
+}
+
+struct CWorldState {
+    u32 assetId = mWorldId
+    u32 areaId = mAreaId
+}
