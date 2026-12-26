@@ -27,8 +27,8 @@ use crate::app::settings::Settings;
 /// layout to a crash.
 pub const AUTOSAVE_INTERVAL: Duration = Duration::from_secs(30);
 
-/// Location of the serialized UI state. Sits in the working directory next to
-/// `./mem1.raw`, matching how the raw dump is auto-loaded in `Session::new`.
+/// Location of the serialized UI state, relative to the working directory like the
+/// raw dump auto-loaded in `Session::new`.
 fn state_path() -> PathBuf {
   PathBuf::from("./primewatch_ui.ron")
 }

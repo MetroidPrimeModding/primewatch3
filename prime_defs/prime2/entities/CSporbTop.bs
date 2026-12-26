@@ -1,0 +1,3 @@
+struct CSporbTop: CPatterned {
+    CSpherePrimitive collisionSphere = mSphere
+}

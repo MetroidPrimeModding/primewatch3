@@ -997,7 +997,7 @@ mod tests {
     use crate::world::collision_mesh::load_mesh;
 
     let path = std::env::var("PRIMEWATCH_MEM1_RAW")
-      .unwrap_or_else(|_| format!("{}/mem1.raw", env!("CARGO_MANIFEST_DIR")));
+      .unwrap_or_else(|_| format!("{}/captures/prime1/GM8E01_00/mem1.raw", env!("CARGO_MANIFEST_DIR")));
     if !std::path::Path::new(&path).exists() {
       eprintln!("skipping: {path} not found");
       return;

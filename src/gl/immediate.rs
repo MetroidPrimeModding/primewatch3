@@ -8,7 +8,7 @@ use glam::{Mat3, Mat4, Vec3, Vec4};
 
 use crate::gl::Vert;
 
-const NO_BARYCENTRIC: [f32; 3] = [-1.0, -1.0, -1.0];
+pub const NO_BARYCENTRIC: [f32; 3] = [-1.0, -1.0, -1.0];
 
 pub struct ImmediateModeBuffer {
   line_verts: Vec<Vert>,

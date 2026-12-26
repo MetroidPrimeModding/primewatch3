@@ -1,7 +1,8 @@
 use glam::{Mat4, Vec3, Vec4};
 
 use crate::ctx::Ctx;
-use crate::gl::shapes;
+use crate::gl::immediate::NO_BARYCENTRIC;
+use crate::gl::{Vert, shapes};
 use crate::mem::game_version::Game;
 use crate::mem::math_utils::read_transform_member;
 use crate::structs::prime_structs::GameInstance;
@@ -75,10 +76,70 @@ fn trigger_shape(ctx: &Ctx, entity: &GameInstance) -> Option<(TriggerShape, Mat4
 }
 
 #[derive(Clone, Copy, PartialEq, Debug)]
-enum TriggerShape {
+pub(super) enum TriggerShape {
   Box(Vec3, Vec3),
   UnitSphere,
   UnitCylinder,
+}
+
+/// The fraction of its full radius a safe zone covers. `None` if `entity` isn't one.
+pub fn safe_zone_activation(ctx: &Ctx, entity: &GameInstance) -> Option<f32> {
+  if !entity.extends_class(ctx, "CScriptSafeZone") {
+    return None;
+  }
+  entity.get_member(ctx, "activation")?.read_f32(ctx)
+}
+
+fn shape_tris(shape: TriggerShape, color: Vec4) -> Vec<Vert> {
+  match shape {
+    TriggerShape::Box(min, max) => shapes::generate_cube(min, max, color),
+    TriggerShape::UnitSphere => shapes::generate_sphere(Vec3::ZERO, 1.0, color),
+    TriggerShape::UnitCylinder => shapes::generate_unit_cylinder(color),
+  }
+}
+
+/// Lines over a unit sphere or cylinder. `lift` raises the middle ring: zones are centred
+/// at floor height, where the floor would hide it.
+fn shape_outline(shape: TriggerShape, lift: f32) -> Vec<(Vec3, Vec3)> {
+  const SEGMENTS: usize = 72;
+  // Degrees between rings, and between vertical lines.
+  const STEP: i32 = 15;
+  let ring = |point: &dyn Fn(f32, f32) -> Vec3| -> Vec<(Vec3, Vec3)> {
+    let at = |i: usize| {
+      let (sin, cos) = (std::f32::consts::TAU * i as f32 / SEGMENTS as f32).sin_cos();
+      point(sin, cos)
+    };
+    (0..SEGMENTS).map(|i| (at(i), at(i + 1))).collect()
+  };
+  let flat = |z: f32, r: f32| ring(&move |sin, cos| Vec3::new(r * cos, r * sin, z));
+  let headings = |end: i32| {
+    (0..end)
+      .step_by(STEP as usize)
+      .map(|degrees| (degrees as f32).to_radians().sin_cos())
+  };
+  let mut lines = Vec::new();
+  match shape {
+    TriggerShape::Box(..) => {}
+    TriggerShape::UnitSphere => {
+      for degrees in (-90 + STEP..90).step_by(STEP as usize) {
+        let (z, r) = (degrees as f32).to_radians().sin_cos();
+        lines.extend(flat(if degrees == 0 { lift } else { z }, r));
+      }
+      for (y, x) in headings(180) {
+        lines.extend(ring(&|sin, cos| Vec3::new(x * cos, y * cos, sin)));
+      }
+    }
+    TriggerShape::UnitCylinder => {
+      for i in -4..=4 {
+        lines.extend(flat(if i == 0 { lift } else { i as f32 / 4.0 }, 1.0));
+      }
+      for (y, x) in headings(360) {
+        let foot = Vec3::new(x, y, -1.0);
+        lines.push((foot, foot.with_z(1.0)));
+      }
+    }
+  }
+  lines
 }
 
 /// Trigger render flags from the menu config; `detect_projectiles`
@@ -124,12 +185,40 @@ pub fn trigger_render_flags(c: &super::super::types::TriggerRenderConfig) -> u32
   f
 }
 
-/// Trigger colour ladder: default white, water tint, highlight red —
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum SafeZoneTint {
+  Normal,
+  Hurtful,
+  Echo,
+}
+
+fn safe_zone_tint(ctx: &Ctx, entity: &GameInstance) -> SafeZoneTint {
+  match entity
+    .get_member(ctx, "zoneType")
+    .and_then(|m| m.read_u32(ctx))
+  {
+    Some(1) => SafeZoneTint::Hurtful,
+    Some(2) => SafeZoneTint::Echo,
+    _ => SafeZoneTint::Normal,
+  }
+}
+
+/// Trigger colour ladder: default white, water and safe zone tints, highlight red —
 /// highlight always wins.
-pub fn trigger_color(is_water: bool, is_highlighted: bool) -> Vec4 {
+pub fn trigger_color(
+  is_water: bool,
+  safe_zone: Option<SafeZoneTint>,
+  is_highlighted: bool,
+) -> Vec4 {
   let mut color = Vec4::new(1.0, 1.0, 1.0, 0.5);
   if is_water {
     color = Vec4::new(0.5, 0.5, 1.0, 0.5);
+  }
+  match safe_zone {
+    Some(SafeZoneTint::Normal) => color = Vec4::new(1.0, 0.85, 0.3, 0.5),
+    Some(SafeZoneTint::Hurtful) => color = Vec4::new(1.0, 0.45, 0.15, 0.5),
+    Some(SafeZoneTint::Echo) => color = Vec4::new(1.0, 0.25, 0.15, 0.5),
+    None => {}
   }
   if is_highlighted {
     color = Vec4::new(1.0, 0.0, 0.0, 0.5);
@@ -142,13 +231,43 @@ impl WorldRenderer {
     let Some((shape, transform)) = trigger_shape(ctx, entity) else {
       return;
     };
-    let color = trigger_color(entity.extends_class(ctx, "CScriptWater"), is_highlighted);
+    let activation = safe_zone_activation(ctx, entity);
+    let color = trigger_color(
+      entity.extends_class(ctx, "CScriptWater"),
+      activation.map(|_| safe_zone_tint(ctx, entity)),
+      is_highlighted,
+    );
+    let Some(activation) = activation else {
+      self.draw_shape(shape, transform, color);
+      return;
+    };
+    if activation <= 0.0 {
+      return;
+    }
+    let transform = transform * Mat4::from_scale(Vec3::splat(activation));
     self.translucent_render_buff.set_transform(transform);
-    self.translucent_render_buff.add_tris(&match shape {
-      TriggerShape::Box(min, max) => shapes::generate_cube(min, max, color),
-      TriggerShape::UnitSphere => shapes::generate_sphere(Vec3::ZERO, 1.0, color),
-      TriggerShape::UnitCylinder => shapes::generate_unit_cylinder(color),
-    });
+    // Without the triangle edges, which would compete with the outline.
+    let mut faces = shape_tris(shape, color);
+    for vert in &mut faces {
+      vert.barycentric = NO_BARYCENTRIC;
+    }
+    self.translucent_render_buff.add_tris(&faces);
+    // The faces only show from outside, and the player is usually in a safe zone.
+    self
+      .translucent_render_buff
+      .set_color(color.with_w(0.7).to_array());
+    let lift = 0.1 / transform.z_axis.truncate().length();
+    for (start, end) in shape_outline(shape, lift) {
+      self.translucent_render_buff.add_line(start, end);
+    }
+    self.translucent_render_buff.set_color([1.0, 1.0, 1.0, 1.0]);
+  }
+
+  pub(super) fn draw_shape(&mut self, shape: TriggerShape, transform: Mat4, color: Vec4) {
+    self.translucent_render_buff.set_transform(transform);
+    self
+      .translucent_render_buff
+      .add_tris(&shape_tris(shape, color));
   }
 }
 
@@ -158,7 +277,9 @@ mod tests {
   use super::*;
   use crate::mem::game_object_utils::get_all_objects;
   use crate::mem::game_version::GameVersion;
-  use crate::test_support::{load_defs_for, load_mem1_echoes_gyro};
+  use crate::test_support::{
+    approx, load_defs_for, load_mem1_echoes_gyro, load_mem1_echoes_room, sorted_list_bounds,
+  };
 
   #[test]
   fn trigger_render_flags_default_config() {
@@ -262,11 +383,76 @@ mod tests {
   #[test]
   fn trigger_color_precedence() {
     // default white
-    assert_eq!(trigger_color(false, false), Vec4::new(1.0, 1.0, 1.0, 0.5));
+    assert_eq!(
+      trigger_color(false, None, false),
+      Vec4::new(1.0, 1.0, 1.0, 0.5)
+    );
     // water tint
-    assert_eq!(trigger_color(true, false), Vec4::new(0.5, 0.5, 1.0, 0.5));
+    assert_eq!(
+      trigger_color(true, None, false),
+      Vec4::new(0.5, 0.5, 1.0, 0.5)
+    );
+    assert_eq!(
+      trigger_color(false, Some(SafeZoneTint::Normal), false),
+      Vec4::new(1.0, 0.85, 0.3, 0.5)
+    );
     // highlight wins over water
-    assert_eq!(trigger_color(true, true), Vec4::new(1.0, 0.0, 0.0, 0.5));
-    assert_eq!(trigger_color(false, true), Vec4::new(1.0, 0.0, 0.0, 0.5));
+    assert_eq!(
+      trigger_color(true, None, true),
+      Vec4::new(1.0, 0.0, 0.0, 0.5)
+    );
+    assert_eq!(
+      trigger_color(false, None, true),
+      Vec4::new(1.0, 0.0, 0.0, 0.5)
+    );
+  }
+
+  #[test]
+  fn echoes_full_safe_zones_reach_the_games_world_bounds() {
+    let version = GameVersion::EchoesNtscU;
+    let structs = load_defs_for(version);
+    let Some(mem) = load_mem1_echoes_room("portal_site") else {
+      return;
+    };
+    let ctx = Ctx::new(&structs, &mem, version);
+    let listed = sorted_list_bounds(&ctx);
+    let (mut full, mut off) = (0, 0);
+    for entity in get_all_objects(&ctx).values() {
+      let Some(activation) = safe_zone_activation(&ctx, entity) else {
+        continue;
+      };
+      if activation == 0.0 {
+        off += 1;
+        continue;
+      }
+      assert_eq!(activation, 1.0);
+      let (_, transform) = trigger_shape(&ctx, entity).unwrap();
+      let radius = transform.x_axis.truncate().length();
+      let (min, max) = listed[&entity.address];
+      approx((max - min) / 2.0, Vec3::splat(radius));
+      approx((max + min) / 2.0, transform.w_axis.truncate());
+      full += 1;
+    }
+    assert!(full > 0 && off > 0, "{full} on, {off} off");
+  }
+
+  #[test]
+  fn echoes_safe_zones_shot_with_the_light_beam_are_hurtful() {
+    let version = GameVersion::EchoesNtscU;
+    let structs = load_defs_for(version);
+    for (room, want) in [("portal_site", 0), ("portal_site_active_zones", 2)] {
+      let Some(mem) = load_mem1_echoes_room(room) else {
+        continue;
+      };
+      let ctx = Ctx::new(&structs, &mem, version);
+      let hurtful = get_all_objects(&ctx)
+        .values()
+        .filter(|e| {
+          safe_zone_activation(&ctx, e).is_some()
+            && safe_zone_tint(&ctx, e) == SafeZoneTint::Hurtful
+        })
+        .count();
+      assert_eq!(hurtful, want, "{room}");
+    }
   }
 }

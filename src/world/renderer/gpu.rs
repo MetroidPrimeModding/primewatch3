@@ -132,7 +132,7 @@ impl WorldRenderer {
       .gpu_mesh_by_mrea
       .retain(|k, _| self.mesh_by_mrea.contains_key(k));
 
-    // OBB collision hulls (`draw_platform_collision` / `draw_ai_collision`):
+    // OBB collision hulls (`draw_platform_collision` / `draw_overridden_collision`):
     // bake each live owner instance's shared model-space hull geometry to world
     // space under that owner's current transform, into one buffer per instance
     // (two owners sharing a `dcln` container still get independent poses — see

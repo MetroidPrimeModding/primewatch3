@@ -218,15 +218,14 @@ mod tests {
     assert_eq!(trigger_label(&names, [0, 8, 0x8000_1234]), "InRange");
   }
 
-  /// Any `CPatterned` found in the repo's `.raw` dumps must yield a coherent graph:
+  /// Any `CPatterned` found in the Prime 1 `.raw` dumps must yield a coherent graph:
   /// non-empty, current state (if set) named, every target in range.
   #[test]
   fn graphs_read_from_dumps_are_coherent() {
     let structs = load_defs();
     let mut checked = 0;
-    for entry in std::fs::read_dir(env!("CARGO_MANIFEST_DIR"))
-      .unwrap()
-      .flatten()
+    let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/captures/prime1/GM8E01_00");
+    for entry in std::fs::read_dir(dir).into_iter().flatten().flatten()
     {
       let path = entry.path();
       if path.extension().is_none_or(|e| e != "raw") {

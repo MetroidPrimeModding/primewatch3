@@ -89,14 +89,15 @@ impl Session {
     };
 
     // Offline dump path: auto-load
-    // `./mem1.raw` when it sits next to the binary. A later live memcpy simply
-    // overwrites it; a missing/short file is not fatal.
-    if Path::new("./mem1.raw").exists() {
-      match mem.load_from_file("./mem1.raw") {
-        Ok(()) => println!("Loaded ./mem1.raw"),
+    // `captures/prime1/GM8E01_00/mem1.raw` when it's under the working directory. A later live memcpy
+    // simply overwrites it; a missing/short file is not fatal.
+    const DUMP: &str = "./captures/prime1/GM8E01_00/mem1.raw";
+    if Path::new(DUMP).exists() {
+      match mem.load_from_file(DUMP) {
+        Ok(()) => println!("Loaded {DUMP}"),
         Err(err) => {
-          eprintln!("Failed to load ./mem1.raw: {err}");
-          toasts.error(format!("Failed to load ./mem1.raw: {err}"));
+          eprintln!("Failed to load {DUMP}: {err}");
+          toasts.error(format!("Failed to load {DUMP}: {err}"));
         }
       }
     }

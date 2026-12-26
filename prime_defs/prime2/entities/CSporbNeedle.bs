@@ -1,0 +1,3 @@
+struct CSporbNeedle: CPhysicsActor {
+    CSpherePrimitive collisionSphere = mSphere
+}

@@ -1,0 +1,3 @@
+struct CScriptRepulsor: CActor {
+    f32 radius = mRadius
+}

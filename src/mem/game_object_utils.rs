@@ -188,7 +188,10 @@ mod tests {
   use crate::mem::game_memory::GameMemory;
   use crate::mem::game_version::GameVersion;
   use crate::structs::prime_structs::{GameMember, GameStruct, GameStructs};
-  use crate::test_support::{load_defs, load_defs_for, load_mem1, load_mem1_echoes};
+  use crate::test_support::{
+    load_defs, load_defs_for, load_mem1, load_mem1_echoes, load_mem1_echoes_biostorage,
+    load_mem1_echoes_gyro, load_mem1_echoes_hive_gyro,
+  };
 
   #[test]
   fn object_list_entry_resolves_as_struct_with_stride_8() {
@@ -236,6 +239,30 @@ mod tests {
     let (&id, inst) = objects.iter().next().unwrap();
     let looked_up = get_object_by_entity_id(&ctx, id).expect("lookup by id");
     assert_eq!(looked_up.address, inst.address);
+  }
+
+  /// `CEntity` is what an unnamed vtable falls back to, and those are never drawn.
+  #[test]
+  fn every_entity_in_the_echoes_dumps_has_a_class() {
+    let version = GameVersion::EchoesNtscU;
+    let structs = load_defs_for(version);
+    for mem in [
+      load_mem1_echoes(),
+      load_mem1_echoes_gyro(),
+      load_mem1_echoes_hive_gyro(),
+      load_mem1_echoes_biostorage(),
+    ]
+    .into_iter()
+    .flatten()
+    {
+      let ctx = Ctx::new(&structs, &mem, version);
+      let objects = get_all_objects(&ctx);
+      let unnamed = objects
+        .values()
+        .filter(|e| &*e.type_name == "CEntity")
+        .count();
+      assert_eq!(unnamed, 0, "of {}", objects.len());
+    }
   }
 
   #[test]

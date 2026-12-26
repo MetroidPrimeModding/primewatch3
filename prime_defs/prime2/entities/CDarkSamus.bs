@@ -1,0 +1,7 @@
+struct CDarkSamus: CPatterned {
+    u32 currentAction = mActionSelector.mCurrentAction
+    // `collisionAABox` is only the collision during a dive attack, near `diveTarget`.
+    CAABBPrimitive collisionAABox = mDiveAttack.mCollisionBox
+    CVector3f diveTarget = mDiveAttack.mTargetPosition
+    bool diveRebounding = mDiveAttack.mRebounding
+}

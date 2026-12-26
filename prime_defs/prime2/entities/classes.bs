@@ -85,16 +85,11 @@ struct CScriptGuiScreen: CActor {}
 struct CScriptHUDHint: CActor {}
 struct CScriptPathMeshCtrl: CActor {}
 struct CScriptPlayerProxy: CActor {}
-struct CScriptPlayerTurret: CActor {}
 struct CScriptPointOfInterest: CActor {}
-struct CScriptRepulsor: CActor {}
 struct CScriptRiftPortal: CActor {}
-struct CScriptSafeZoneCrystal: CActor {}
 struct CScriptShadowProjector: CActor {}
 struct CScriptSkyRipple: CActor {}
 struct CScriptSound: CActor {}
-struct CScriptSpecialFunction: CActor {}
-struct CScriptSpiderBallAttractionSurface: CActor {}
 struct CScriptSpindleCamera: CActor {}
 struct CScriptStreamedMovie: CActor {}
 struct CScriptSubtitle: CActor {}
@@ -138,9 +133,6 @@ struct CScriptPlayerHint: CGameHint {}
 // CGameLight
 struct CScriptDynamicLight: CGameLight {}
 
-// CScriptDamageableTrigger
-struct CScriptDamageableTriggerOrientated: CScriptDamageableTrigger {}
-
 // CScriptGuiScreen
 struct CScriptGuiFrontEndScreen: CScriptGuiScreen {}
 
@@ -148,16 +140,12 @@ struct CScriptGuiFrontEndScreen: CScriptGuiScreen {}
 struct CScriptSteam: CScriptTrigger {}
 struct CScriptWater: CScriptTrigger {}
 
-// CScriptTriggerEllipsoid
-struct CScriptSafeZone: CScriptTriggerEllipsoid {}
-
 // CScriptTriggerOrientated
 struct CScriptBallTrigger: CScriptTriggerOrientated {}
 
 // CScriptWaypoint
 struct CScriptAIWaypoint: CScriptWaypoint {}
 struct CScriptCameraWaypoint: CScriptWaypoint {}
-struct CScriptSpiderBallWaypoint: CScriptWaypoint {}
 
 // CSwarmBasics
 struct CEmperorIngStage3Swarm: CSwarmBasics {}
@@ -195,7 +183,6 @@ struct CTargetableProjectile: CEnergyProjectile {}
 
 // CPhysicsActor
 struct CAmbientAI: CPhysicsActor {}
-struct CBoostBallGuardian: CPhysicsActor {}
 struct CBouncyGrenade: CPhysicsActor {}
 struct CDarkSamusBoostBall: CPhysicsActor {}
 struct CEmperorIngStage1Tip: CPhysicsActor {}
@@ -204,8 +191,6 @@ struct CIngPuddle: CPhysicsActor {}
 struct CSandwormEye: CPhysicsActor {}
 struct CScriptCoin: CPhysicsActor {}
 struct CScriptDebris: CPhysicsActor {}
-struct CScriptDestructibleBarrier: CPhysicsActor {}
-struct CSporbNeedle: CPhysicsActor {}
 
 // CAi
 struct CAIMannedTurret: CAi {}
@@ -217,11 +202,9 @@ struct CBlogg: CPatterned {}
 struct CChozoGhost: CPatterned {}
 struct CCommandoPirate: CPatterned {}
 struct CDarkCommando: CPatterned {}
-struct CDarkSamus: CPatterned {}
 struct CDarkTrooper: CPatterned {}
 struct CDigitalGuardian: CPatterned {}
 struct CDigitalGuardianHead: CPatterned {}
-struct CElitePirate: CPatterned {}
 struct CEmperorIngStage1: CPatterned {}
 struct CEmperorIngStage2Tentacle: CPatterned {}
 struct CEmperorIngStage3: CPatterned {}
@@ -229,7 +212,6 @@ struct CEyeBall: CPatterned {}
 struct CFlyingPirate: CPatterned {}
 struct CGlowbug: CPatterned {}
 struct CGrenchler: CPatterned {}
-struct CGunTurretBase: CPatterned {}
 struct CGunTurretTop: CPatterned {}
 struct CIng: CPatterned {}
 struct CIngBoostBallGuardian: CPatterned {}
@@ -239,7 +221,6 @@ struct CKrocuss: CPatterned {}
 struct CLumite: CPatterned {}
 struct CMediumIng: CPatterned {}
 struct CMetaree: CPatterned {}
-struct CMetroid: CPatterned {}
 struct CMinorIng: CPatterned {}
 struct CMysteryFlyer: CPatterned {}
 struct CPuddleSpore: CPatterned {}
@@ -256,13 +237,10 @@ struct CSplinter: CPatterned {}
 struct CSplitterCommandModule: CPatterned {}
 struct CSplitterMainChassis: CPatterned {}
 struct CSporbBase: CPatterned {}
-struct CSporbProjectile: CPatterned {}
-struct CSporbTop: CPatterned {}
 struct CStoneToad: CPatterned {}
 struct CSwampBossStage1: CPatterned {}
 struct CSwampBossStage2: CPatterned {}
 struct CTryclops: CPatterned {}
-struct CWallCrawler: CPatterned {}
 struct CWispTentacle: CPatterned {}
 
 // CMetroid

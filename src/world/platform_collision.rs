@@ -65,6 +65,25 @@ pub fn load_obb_group_meshes(
   owner: &GameInstance,
   member: &str,
 ) -> Option<Vec<CollisionMesh>> {
+  load_group(ctx, owner, member, true)
+}
+
+/// [`load_obb_group_meshes`] for trees the game built itself rather than loading. Their
+/// magic word is never written, so it isn't checked.
+pub fn load_runtime_obb_group_meshes(
+  ctx: &Ctx,
+  owner: &GameInstance,
+  member: &str,
+) -> Option<Vec<CollisionMesh>> {
+  load_group(ctx, owner, member, false)
+}
+
+fn load_group(
+  ctx: &Ctx,
+  owner: &GameInstance,
+  member: &str,
+  check_magic: bool,
+) -> Option<Vec<CollisionMesh>> {
   // `["value"]` auto-derefs the owned pointer. Null => no complex collision.
   let group = owner.get_member(ctx, member)?.get_member(ctx, "value")?;
   if group.address == 0 {
@@ -91,7 +110,7 @@ pub fn load_obb_group_meshes(
     if tree.address == 0 {
       continue;
     }
-    if let Some(mesh) = load_obb_tree(ctx, &tree) {
+    if let Some(mesh) = load_obb_tree(ctx, &tree, check_magic) {
       meshes.push(mesh);
     }
   }
@@ -106,8 +125,8 @@ pub fn load_obb_group_meshes(
 ///
 /// `None` if the magic word is wrong (bad pointer walk) or a count is
 /// out of range.
-fn load_obb_tree(ctx: &Ctx, tree: &GameInstance) -> Option<CollisionMesh> {
-  if tree.get_member(ctx, "magic")?.read_u32(ctx)? != DEAFBABE {
+fn load_obb_tree(ctx: &Ctx, tree: &GameInstance, check_magic: bool) -> Option<CollisionMesh> {
+  if check_magic && tree.get_member(ctx, "magic")?.read_u32(ctx)? != DEAFBABE {
     return None;
   }
 
@@ -229,13 +248,13 @@ mod tests {
   /// The platform-collision dump: editor id `0x0014009B` is a platform with a
   /// `treeGroup`, Samus standing on it.
   fn load_platform_dump() -> Option<GameMemory> {
-    load_dump("PRIMEWATCH_PLATFORM_RAW", "mem1_platform_collision.raw")
+    load_dump("PRIMEWATCH_PLATFORM_RAW", "prime1/GM8E01_00/mem1_platform_collision.raw")
   }
 
   /// `mem1_stone_toad.raw`: Samus standing on a `CPuddleToadGamma`, whose
   /// `GetCollisionPrimitive` override returns a `dcln` OBB group.
   fn load_stone_toad_dump() -> Option<GameMemory> {
-    load_dump("PRIMEWATCH_STONE_TOAD_RAW", "mem1_stone_toad.raw")
+    load_dump("PRIMEWATCH_STONE_TOAD_RAW", "prime1/GM8E01_00/mem1_stone_toad.raw")
   }
 
   #[test]

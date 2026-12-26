@@ -19,6 +19,7 @@ mod player;
 mod power_bomb;
 mod projectile;
 mod trigger;
+mod volume;
 
 use std::collections::{BTreeMap, HashSet};
 
@@ -82,6 +83,8 @@ pub enum EntityKind {
   ScriptActor,
   Door,
   PhysicsActor,
+  /// Echoes only: an actor whose shape isn't its `renderBounds`.
+  Volume,
   Actor,
 }
 
@@ -120,6 +123,14 @@ const ECHOES_KINDS: &[(&str, EntityKind)] = &[
   ("CScriptActor", EntityKind::ScriptActor),
   ("CScriptDoor", EntityKind::Door),
   ("CPhysicsActor", EntityKind::PhysicsActor),
+  ("CScriptDamageableTrigger", EntityKind::Volume),
+  ("CScriptSafeZoneCrystal", EntityKind::Volume),
+  ("CScriptSpecialFunction", EntityKind::Volume),
+  ("CScriptSpiderBallWaypoint", EntityKind::Volume),
+  ("CScriptSpiderBallAttractionSurface", EntityKind::Volume),
+  ("CScriptGrapplePoint", EntityKind::Volume),
+  ("CScriptRepulsor", EntityKind::Volume),
+  ("CScriptPlayerTurret", EntityKind::Volume),
   ("CActor", EntityKind::Actor),
 ];
 
@@ -157,7 +168,10 @@ impl WorldRenderer {
       let active = entity
         .get_member(ctx, "active")
         .and_then(|m| m.read_bool(ctx));
-      if active != Some(true) {
+      // A deactivated safe zone still protects while it shrinks.
+      let shrinking =
+        trigger::safe_zone_activation(ctx, entity).is_some_and(|fraction| fraction > 0.0);
+      if active != Some(true) && !shrinking {
         continue;
       }
       let is_highlighted = entity
@@ -219,7 +233,7 @@ impl WorldRenderer {
         }
         EntityKind::Ai => {
           if actors.render_physics_collision {
-            self.draw_ai_collision(ctx, entity, is_highlighted);
+            self.draw_overridden_collision(ctx, entity, is_highlighted);
           }
           if actors.render_ai {
             self.draw_ai(ctx, entity, is_highlighted);
@@ -250,11 +264,18 @@ impl WorldRenderer {
         }
         EntityKind::Door => self.draw_door(ctx, entity, is_highlighted),
         EntityKind::PhysicsActor => {
-          if actors.render_physics_collision {
+          if actors.render_physics_collision
+            && !self.draw_overridden_collision(ctx, entity, is_highlighted)
+          {
             self.draw_physics_actor_collision(ctx, entity, is_highlighted);
           }
           if actors.render_physics_actors {
             self.draw_physics_actor(ctx, entity, is_highlighted);
+          }
+        }
+        EntityKind::Volume => {
+          if actors.render_actors && !self.draw_volume(ctx, entity, is_highlighted) {
+            self.draw_actor(ctx, entity, is_highlighted);
           }
         }
         EntityKind::Actor => {

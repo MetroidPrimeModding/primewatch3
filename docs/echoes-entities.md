@@ -1,6 +1,7 @@
 # Echoes entities still to do
 
-One row is one task. Statuses: `todo`, `done`, `blocked: <what's needed>`.
+One row is one task. Statuses: `todo`, `done`, `blocked: <what's needed>`, `unused` (no room on the disc places it, so it
+can't be checked against a dump). `tools/find_echoes_rooms.py` lists which rooms place each class.
 
 Already drawn: triggers (box, orientated, ellipsoid, cylinder, water, safe zones), docks, doors,
 platforms and script actors (box or collision hull), pickups, projectiles, bombs, power bombs,
@@ -21,65 +22,56 @@ collision actors. Enemies get a box and their health, other `CPhysicsActor`s and
 5. Run `cargo test`, and clippy as `CLAUDE.md` says. Prime 1's tests must still pass. Format only
    the files you changed, as a bare `cargo fmt` also reformats the `bstruct` submodule.
 
-Dumps (all G2ME01): `mem1_echoes_sanc_temple.raw`, `mem1_main_gyro_chamber.raw`,
-`mem1_hive_gyro_chamber.raw`.
+Dumps (all G2ME01) are in `captures/echoes/G2ME01/`, named `mem1_<room>.raw`. Tests open them with
+`load_mem1_echoes_room`.
 
 ## Collision that isn't the default box
 
-`draw_ai_collision` draws these once they're in the table. All are inline members.
+`draw_overridden_collision` draws these from `ECHOES_OVERRIDDEN_PRIMITIVES`.
+`echoes_overridden_collision_matches_the_games_sorted_lists` compares them with the game's own bounds.
+The touch bounds of `CWallCrawler`, `CMetroid` and `CDarkSamus` don't come from these shapes, so less
+is checked for them.
 
 | Class | Member | Shape | Status |
 |---|---|---|---|
-| `CWallCrawler` (and subclasses) | `mColSphere` | sphere | todo |
-| `CMetroid` (and `CBabyMetroid`) | `mCollisionPrimitive` | sphere | todo |
-| `CElitePirate` | `mCollisionAabb` | box | todo |
-| `CGunTurretBase` | `mCollisionPrimitive` | box | todo |
-| `CSporbTop` | `mSphere` | sphere | todo |
-| `CSporbProjectile` | `mSphere` | sphere | todo |
-| `CDarkSamus` | `mDiveAttack.mCollisionBox` | box, only during the dive attack | todo |
-| `CSporbNeedle` | `mSphere` | sphere; not a `CAi`, so needs the `PhysicsActor` kind to look too | todo |
-| `CBoostBallGuardian` | `mSphere` | sphere; not a `CAi` either | todo |
-| `CScriptDestructibleBarrier` | `mCollision` | hull in an `auto_ptr`, placed by `mRenderXf` | todo |
+| `CWallCrawler` (and subclasses) | `mColSphere` | sphere | done |
+| `CMetroid` (and `CBabyMetroid`) | `mCollisionPrimitive` | sphere | done |
+| `CElitePirate` | `mCollisionAabb` | box | done |
+| `CGunTurretBase` | `mCollisionPrimitive` | box | done |
+| `CSporbTop` | `mSphere` | sphere | done |
+| `CSporbProjectile` | `mSphere` | sphere | done |
+| `CDarkSamus` | `mDiveAttack.mCollisionBox` | box, only during the dive attack | done |
+| `CSporbNeedle` | `mSphere` | sphere; not a `CAi`, so needs the `PhysicsActor` kind to look too | done |
+| `CBoostBallGuardian` | `mSphere` | sphere; not a `CAi` either | done |
+| `CScriptDestructibleBarrier` | `mCollision` | hull in an `auto_ptr`, placed by `mRenderXf` | unused |
+| `CMinorIng` | the default box, placed at a bone of its model | box | blocked: needs the animation's bone positions (`base_access` has the class) |
 
 ## Actors whose box isn't the useful shape
 
-Drawn as `renderBounds`, or not at all without "Render all actors" if they have no model.
+`src/world/renderer/entities/volume.rs` draws these under "Render actors".
+`echoes_volumes_match_the_games_sorted_lists` compares them with the game's own bounds, except for
+a repulsor's radius, which it doesn't store.
 
 | Class | What to draw | In a dump | Status |
 |---|---|---|---|
-| `CScriptDamageableTrigger` | `bounds`, relative to its position | main, hive | todo |
-| `CScriptDamageableTriggerOrientated` | `mExtents` rotated by `transform` | no | todo |
-| `CScriptSafeZoneCrystal` | `mBounds`, already in world space | hive | todo |
-| `CScriptSafeZone` | a colour of its own; it's drawn as a plain trigger | hive | todo |
-| `CScriptSpecialFunction` | `mTouchBounds` (an optional) | all | todo |
-| `CScriptSpiderBallWaypoint` | `mAabox` | all | todo |
-| `CScriptSpiderBallAttractionSurface` | `mAabb`, relative to its position | no | todo |
-| `CScriptGrapplePoint` | a 1-unit cube at its position | sanc | todo |
-| `CScriptRepulsor` | a sphere of `mRadius` | sanc | todo |
-| `CScriptPlayerTurret` | `mBounds` | no | todo |
+| `CScriptDamageableTrigger` | `bounds`, relative to its position | main, hive | done |
+| `CScriptDamageableTriggerOrientated` | `mExtents` rotated by `transform` | no | unused |
+| `CScriptSafeZoneCrystal` | `mBounds`, already in world space | hive | done |
+| `CScriptSafeZone` | a colour of its own and an outline, at `mActivation` times its scale, orange or red when `mZoneType` is `Hurtful` or `Echo` | hive, portal site | done |
+| `CScriptSpecialFunction` | `mTouchBounds` (an optional), HUDTarget only | all | unused |
+| `CScriptSpiderBallWaypoint` | `mAabox` | all | done |
+| `CScriptSpiderBallAttractionSurface` | `mAabb`, relative to its position | watch station | done |
+| `CScriptGrapplePoint` | a 1-unit cube at its position | sanc | done |
+| `CScriptRepulsor` | a sphere of `mRadius` | sanc | done |
+| `CScriptPlayerTurret` | `mBounds` | sanc entrance | done |
 
-## Classes the decomp doesn't name yet
+## Classes in REL modules
 
-Listed as `CEntity`, with the module name shown in the objects window, and never drawn. The fix is a
-named vtable in `../echoes-decomp`, then `tools/gen_decomp_data.sh`. Don't guess a class from the
-module's name alone: `Splitter` has several. Changes to `../echoes-decomp` need the user's OK.
+Every entity class in a REL module now has a named vtable, so none should show up as `CEntity`.
+If one does, look for its vtable in `../echoes-decomp/config/<version>/rels/<module>/symbols.txt`;
+name it there and run `tools/gen_decomp_data.sh`. Changes to `../echoes-decomp` need the user's OK.
 
-| Module | In a dump | Status |
-|---|---|---|
-| `Splitter` (vtable `lbl_75_data_448`, 2 entities; probably `CSplitterCommandModule`) | sanc | todo |
-| `RubiksPuzzle` | main | todo |
-| `Ing` | hive | todo |
-| `ScriptPlayerProxy` | hive | todo |
-| `WispTentacle` | hive | todo |
-
-No vtable is named in these either, but no dump has them:
-`AIMannedTurret`, `DarkCommando`, `BacteriaSwarm`, `Blogg`, `CommandoPirate`, `DarkTrooper`,
-`EmperorIngStage1`, `EmperorIngStage3`, `IngBoostBallGuardian`, `IngBlobSwarm`, `IngPuddle`,
-`IngSnatchingSwarm`, `IngSpaceJumpGuardian`, `IngSpiderballGuardian`, `IngSwarm`, `MediumIng`,
-`MetareeSwarm`, `MinorIng`, `MysteryFlyer`, `OctapedeSegment`, `PillBug`, `PlantScarabSwarm`,
-`Rezbit`, `SandBoss`, `ScriptPlayerTurret`, `Shredder`, `Shrieker`, `SkyRipple`, `SnakeWeedSwarm`,
-`SpacePirate`, `SpankWeed`, `Splinter`, `StoneToad`, `SwampBossStage1`, `SwampBossStage2`,
-`WallCrawler`, `WallCrawlerSwarm`.
+`IngSwarm` and `WallCrawlerSwarm` define no vtables of their own.
 
 ## Needs the user
 

@@ -67,9 +67,9 @@ cargo fmt
 `.rustfmt.toml` sets 2-space indent — match it.
 
 No live Dolphin is available in this environment for most work. Use the `.raw` dump path
-(`mem1.raw` and friends, 0x1800000 bytes of big-endian emulated RAM) for offline testing;
-`mem1_echoes_sanc_temple.raw`, `mem1_main_gyro_chamber.raw` and `mem1_hive_gyro_chamber.raw`
-are Echoes.
+(0x1800000 bytes of big-endian emulated RAM) for offline testing.
+Dumps live in the git-ignored `captures/`: `prime1/GM8E01_00/` (`mem1.raw` and friends) and
+`echoes/G2ME01/`.
 Memory-access code that needs a live process must be manually verified by the user.
 
 ## Conventions (keep consistent across every layer)

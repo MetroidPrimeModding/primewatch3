@@ -1,0 +1,5 @@
+struct CScriptDestructibleBarrier: CPhysicsActor {
+    // Built at runtime, and rebuilt as chunks are destroyed.
+    rstl::autoptr<CCollidableOBBTreeGroup> collision = mCollision
+    CTransform renderXf = mRenderXf
+}

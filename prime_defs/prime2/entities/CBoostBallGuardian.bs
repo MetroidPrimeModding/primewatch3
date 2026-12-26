@@ -1,0 +1,3 @@
+struct CBoostBallGuardian: CPhysicsActor {
+    CSpherePrimitive collisionSphere = mSphere
+}

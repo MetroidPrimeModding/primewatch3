@@ -6,6 +6,7 @@ struct CStateManager {
     *CCameraManager cameraManager = mCameraManagers[0]
     u32 numPlayers = mNumPlayers
     *CWorld world = mWorld
+    *CSortedListManager sortedLists = mSortedListManager
     u32 nextAreaID = mNextAreaId
     u32 prevAreaID = mPreviousAreaId
 
