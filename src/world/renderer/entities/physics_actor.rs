@@ -9,7 +9,7 @@ use crate::world::collision_mesh::{CMaterialList, collision_box_verts, collision
 use crate::world::platform_collision::{load_obb_group_meshes, obb_group_container_addr};
 
 use super::super::{ObbHullInstance, WorldRenderer};
-use super::{is_degenerate_bbox, read_vec3_at, walk_member};
+use super::{is_degenerate_bbox, is_solid, read_vec3_at, walk_member};
 
 /// A handful of `CPhysicsActor` subclasses override `GetCollisionPrimitive` to
 /// return a member primitive rather than the base `x1c0` `CAABBPrimitive`. Each
@@ -88,12 +88,7 @@ impl WorldRenderer {
     entity: &GameInstance,
     is_highlighted: bool,
   ) {
-    let actor_is_solid = entity
-      .get_member(ctx, "material")
-      .and_then(|m| m.read_u64(ctx))
-      .is_some_and(|mask| CMaterialList(mask).contains(CMaterialList::solid(ctx.version.game())));
-
-    if !actor_is_solid {
+    if !is_solid(ctx, entity) {
       return;
     }
 
@@ -303,28 +298,7 @@ impl WorldRenderer {
 
     let (min, max) = physics_actor_bbox(pos, (cp_min, cp_max), (bb_min, bb_max), (rb_min, rb_max));
 
-    let color = if is_highlighted {
-      Vec4::new(1.0, 0.0, 0.0, 0.5)
-    } else {
-      Vec4::new(1.0, 1.0, 1.0, 0.5)
-    };
-
-    self.translucent_render_buff.set_color(color.to_array());
-    self.translucent_render_buff.set_transform(Mat4::IDENTITY);
-    self
-      .translucent_render_buff
-      .add_tris(&shapes::generate_cube(min, max, color));
-
-    self.translucent_render_buff.set_transform(transform);
-    self
-      .translucent_render_buff
-      .add_line(Vec3::new(0.0, -0.5, 0.0), Vec3::new(0.0, 0.5, 0.0));
-    self
-      .translucent_render_buff
-      .add_line(Vec3::new(-0.5, 0.0, 0.0), Vec3::new(0.5, 0.0, 0.0));
-    self
-      .translucent_render_buff
-      .add_line(Vec3::new(0.0, 0.0, -0.5), Vec3::new(0.0, 0.0, 0.5));
+    self.draw_actor_box(transform, min, max, is_highlighted);
   }
 }
 

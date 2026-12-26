@@ -1,0 +1,8 @@
+struct CScriptPlatform: CPhysicsActor {
+    CHealthInfo initialHealth = mInitialHealth
+    CHealthInfo health = mHealth
+    rstl::single_ptr<CCollidableOBBTreeGroup> treeGroup = mTreeGroup
+    f32 motionTime = mMotionTime
+    f32 motionDuration = mMotionDuration
+    bool motionActive = mMotionActive
+}

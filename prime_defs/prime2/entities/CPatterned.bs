@@ -1,0 +1,4 @@
+struct CPatterned: CAi {
+    f32 minAttackRange = mMinAttackRange
+    f32 maxAttackRange = mMaxAttackRange
+}

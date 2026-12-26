@@ -221,12 +221,7 @@ pub fn load_mesh(ctx: &Ctx, area: &GameInstance) -> Option<CollisionMesh> {
   // 5. Fill the raw vecs. Addresses pass straight through — `GameMemory` masks
   //    `& 0x7FFFFFFF` and byte-swaps internally; do not re-do either here.
   for i in 0..mat_count {
-    let material = materials.element(ctx, i);
-    let bits = match materials.element_size(ctx) {
-      8 => material.read_u64(ctx),
-      _ => material.read_u32(ctx).map(u64::from),
-    };
-    res.materials.push(CMaterialList(bits.unwrap_or(0)));
+    res.materials.push(read_material(ctx, &materials, i));
   }
 
   for i in 0..vert_count {
@@ -269,6 +264,16 @@ pub fn load_mesh(ctx: &Ctx, area: &GameInstance) -> Option<CollisionMesh> {
   res.build_vertices();
   res.build_bvh();
   Some(res)
+}
+
+/// Element `i` of a material table, whose words are u32s in Prime 1 and u64s in Echoes.
+pub fn read_material(ctx: &Ctx, first: &GameInstance, i: u32) -> CMaterialList {
+  let material = first.element(ctx, i);
+  let bits = match first.element_size(ctx) {
+    8 => material.read_u64(ctx),
+    _ => material.read_u32(ctx).map(u64::from),
+  };
+  CMaterialList(bits.unwrap_or(0))
 }
 
 /// One reconstructed master-list triangle: its 3 world-space verts (winding

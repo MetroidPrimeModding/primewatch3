@@ -1,0 +1,52 @@
+struct CScriptTrigger: CActor {
+    ETriggerFlags triggerFlags = mFlags
+    CAABB bounds = mBounds
+    CVector3f forceField = mForceField
+    bool deactivateOnEntered = mDeactivateOnEntered
+    bool deactivateOnExited = mDeactivateOnExited
+}
+
+// `bounds` is empty: the shape is a box of half-size `extents`, rotated by `transform`.
+struct CScriptTriggerOrientated: CScriptTrigger {
+    CVector3f extents = mExtents
+    CAABB worldBounds = mWorldBounds
+}
+
+// `bounds` isn't the shape: that's an ellipsoid or cylinder with radii `scale`, rotated by
+// `transform`.
+struct CScriptTriggerEllipsoid: CScriptTrigger {
+    CVector3f scale = mScale
+    CScriptTriggerEllipsoid::EShapeType shape = mShape
+    CAABB worldBounds = mWorldBounds
+}
+
+enum CScriptTriggerEllipsoid::EShapeType {
+    Ellipsoid,
+    Cylinder
+}
+
+// The constructor replaces DetectPlayer with the morphed, unmorphed and screw attack bits.
+enum ETriggerFlags: u32 {
+  None = 0,
+  DetectPlayer = 0x1,
+  DetectMorphedPlayer = 0x2,
+  DetectUnmorphedPlayer = 0x4,
+  DetectPlayer1 = 0x800,
+  DetectPlayer2 = 0x1000,
+  DetectPlayer3 = 0x2000,
+  DetectPlayer4 = 0x4000,
+  DetectAI = 0x8000,
+  KillOnEnter = 0x10000,
+  UseCollisionImpulses = 0x20000,
+  UseBooleanIntersection = 0x40000,
+  DetectCamera = 0x80000,
+  BlockEnvironmentalEffects = 0x100000,
+  DetectProjectiles = 0x200000,
+  DetectBombs = 0x400000,
+  DetectPowerBombs = 0x800000,
+  DetectBoostBall = 0x1000000,
+  SunlightMakesLumitesAppear = 0x2000000,
+  DeleteObjects = 0x4000000,
+  DetectSpiderBall = 0x8000000,
+  DetectScrewAttack = 0x10000000
+}

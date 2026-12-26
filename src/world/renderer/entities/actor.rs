@@ -27,6 +27,11 @@ impl WorldRenderer {
       return;
     };
 
+    self.draw_actor_box(transform, min, max, is_highlighted);
+  }
+
+  /// A world-space box, plus a cross showing the actor's position and rotation.
+  pub fn draw_actor_box(&mut self, transform: Mat4, min: Vec3, max: Vec3, is_highlighted: bool) {
     let color = if is_highlighted {
       Vec4::new(1.0, 0.0, 0.0, 0.5)
     } else {

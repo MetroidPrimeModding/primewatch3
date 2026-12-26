@@ -29,6 +29,7 @@ use crate::mem::game_object_utils::TUniqueID;
 use crate::mem::game_version::Game;
 use crate::mem::math_utils::{read_as_vec3, read_transform_member};
 use crate::structs::prime_structs::GameInstance;
+use crate::world::collision_mesh::CMaterialList;
 
 use super::WorldRenderer;
 
@@ -47,6 +48,14 @@ pub fn walk_member(ctx: &Ctx, inst: &GameInstance, path: &[&str]) -> Option<Game
 /// chain.
 fn read_vec3_at(ctx: &Ctx, inst: &GameInstance, path: &[&str]) -> Option<Vec3> {
   read_as_vec3(ctx, &walk_member(ctx, inst, path)?)
+}
+
+/// Whether the actor's material list has `Solid`.
+fn is_solid(ctx: &Ctx, entity: &GameInstance) -> bool {
+  entity
+    .get_member(ctx, "material")
+    .and_then(|m| m.read_u64(ctx))
+    .is_some_and(|mask| CMaterialList(mask).contains(CMaterialList::solid(ctx.version.game())))
 }
 
 /// A box whose diagonal is shorter than `0.1` counts as degenerate.
@@ -69,6 +78,8 @@ pub enum EntityKind {
   CollisionActor,
   Ai,
   Platform,
+  /// Echoes only: Prime 1's never have a collision hull, so they're `PhysicsActor`s.
+  ScriptActor,
   Door,
   PhysicsActor,
   Actor,
@@ -94,13 +105,34 @@ const PRIME1_KINDS: &[(&str, EntityKind)] = &[
   ("CActor", EntityKind::Actor),
 ];
 
+const ECHOES_KINDS: &[(&str, EntityKind)] = &[
+  ("CScriptWater", EntityKind::Water),
+  ("CScriptTrigger", EntityKind::Trigger),
+  ("CScriptDock", EntityKind::Dock),
+  ("CGameProjectile", EntityKind::Projectile),
+  ("CBomb", EntityKind::Bomb),
+  ("CPowerBomb", EntityKind::PowerBomb),
+  ("CPlayer", EntityKind::Player),
+  ("CScriptPickup", EntityKind::Pickup),
+  ("CCollisionActor", EntityKind::CollisionActor),
+  ("CAi", EntityKind::Ai),
+  ("CScriptPlatform", EntityKind::Platform),
+  ("CScriptActor", EntityKind::ScriptActor),
+  ("CScriptDoor", EntityKind::Door),
+  ("CPhysicsActor", EntityKind::PhysicsActor),
+  ("CActor", EntityKind::Actor),
+];
+
+fn entity_kinds(game: Game) -> &'static [(&'static str, EntityKind)] {
+  match game {
+    Game::Prime1 => PRIME1_KINDS,
+    Game::Echoes => ECHOES_KINDS,
+  }
+}
+
 /// `None` for entities that aren't drawn at all.
 pub fn classify(ctx: &Ctx, entity: &GameInstance) -> Option<EntityKind> {
-  let kinds = match ctx.version.game() {
-    Game::Prime1 => PRIME1_KINDS,
-    Game::Echoes => &[],
-  };
-  kinds
+  entity_kinds(ctx.version.game())
     .iter()
     .find(|(class, _)| entity.extends_class(ctx, class))
     .map(|&(_, kind)| kind)
@@ -118,7 +150,7 @@ impl WorldRenderer {
     highlighted: &HashSet<u16>,
   ) {
     self.render_buff.set_transform(Mat4::IDENTITY);
-    let trigger_flags = trigger::trigger_render_flags(&self.settings.triggers);
+    let shown_triggers = trigger::trigger_render_flags(&self.settings.triggers);
     self.obb_hulls_seen.clear();
 
     for entity in objects.values() {
@@ -144,11 +176,7 @@ impl WorldRenderer {
           }
         }
         EntityKind::Trigger => {
-          let flags = entity
-            .get_member(ctx, "triggerFlags")
-            .and_then(|m| m.read_u32(ctx))
-            .unwrap_or(0);
-          if (flags & trigger_flags) != 0 {
+          if (trigger::trigger_flags(ctx, entity) & shown_triggers) != 0 {
             self.draw_trigger(ctx, entity, is_highlighted);
           }
         }
@@ -202,6 +230,18 @@ impl WorldRenderer {
             && !self.draw_platform_collision(ctx, entity, is_highlighted)
           {
             // No `COBBTree` (simple platform) — show the AABox primitive instead.
+            self.draw_physics_actor_collision(ctx, entity, is_highlighted);
+          }
+          if actors.render_physics_actors {
+            self.draw_physics_actor(ctx, entity, is_highlighted);
+          }
+        }
+        EntityKind::ScriptActor => {
+          // Unlike platforms, many with a hull aren't solid.
+          if actors.render_physics_collision
+            && is_solid(ctx, entity)
+            && !self.draw_platform_collision(ctx, entity, is_highlighted)
+          {
             self.draw_physics_actor_collision(ctx, entity, is_highlighted);
           }
           if actors.render_physics_actors {
@@ -272,21 +312,23 @@ impl WorldRenderer {
 mod tests {
   use super::*;
   use crate::mem::game_memory::GameMemory;
-  use crate::mem::game_version::GameVersion;
-  use crate::test_support::load_defs;
+  use crate::test_support::load_defs_for;
 
   /// A class listed after one it inherits from could never be matched.
   #[test]
   fn derived_classes_are_matched_before_their_bases() {
-    let structs = load_defs();
     let mem = GameMemory::new();
-    let ctx = Ctx::new(&structs, &mem, GameVersion::default());
-    for &(class, kind) in PRIME1_KINDS {
-      let entity = GameInstance::new(0x8000_0000, class);
-      assert_eq!(classify(&ctx, &entity), Some(kind), "{class}");
+    for (game, enemy) in [(Game::Prime1, "CBeetle"), (Game::Echoes, "CKralee")] {
+      let version = game.default_version();
+      let structs = load_defs_for(version);
+      let ctx = Ctx::new(&structs, &mem, version);
+      let entity = |class: &str| classify(&ctx, &GameInstance::new(0x8000_0000, class));
+      for &(class, kind) in entity_kinds(game) {
+        assert!(structs.get_struct_by_name(class).is_some(), "{class}");
+        assert_eq!(entity(class), Some(kind), "{class}");
+      }
+      assert_eq!(entity(enemy), Some(EntityKind::Ai));
+      assert_eq!(entity("CEntity"), None);
     }
-    let entity = |class: &str| classify(&ctx, &GameInstance::new(0x8000_0000, class));
-    assert_eq!(entity("CBeetle"), Some(EntityKind::Ai));
-    assert_eq!(entity("CEntity"), None);
   }
 }

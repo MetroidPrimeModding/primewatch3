@@ -1,11 +1,14 @@
+use glam::Vec3;
+
 use crate::ctx::Ctx;
 use crate::mem::math_utils::read_transform_member;
 use crate::structs::prime_structs::GameInstance;
 
 use super::super::WorldRenderer;
+use super::read_vec3_at;
 
 impl WorldRenderer {
-  /// `CScriptPlatform` complex collision: the `COBBTree` hull(s) off
+  /// `CScriptPlatform` (and Echoes' `CScriptActor`) complex collision: the `COBBTree` hull(s) off
   /// `x314_treeGroup`, cached model-space by [`Self::sync_obb_hull`] and drawn
   /// into the opaque buffer under the platform's live `transform` (so it tracks
   /// moving platforms for free).
@@ -27,9 +30,11 @@ impl WorldRenderer {
     entity: &GameInstance,
     is_highlighted: bool,
   ) -> bool {
-    let Some(transform) = read_transform_member(ctx, entity, "transform") else {
+    let Some(mut transform) = read_transform_member(ctx, entity, "transform") else {
       return false;
     };
+    let offset = read_vec3_at(ctx, entity, &["primitiveOffset"]).unwrap_or(Vec3::ZERO);
+    transform.w_axis += offset.extend(0.0);
     self.sync_obb_hull(ctx, entity, "treeGroup", transform, is_highlighted)
   }
 }

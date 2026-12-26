@@ -1,0 +1,48 @@
+struct CCollisionActor: CPhysicsActor {
+    u16 owner = mOwner
+    CHealthInfo healthInfo = mHealthInfo
+    *CCollidableOBBTreeGroup obbTreeGroupPrimitive = mObbTreeGroupPrimitive
+    *CCollidableAABox aabbPrimitive = mAaboxPrimitive
+    *CCollidableSphere spherePrimitive = mSpherePrimitive
+}
+
+struct CCollisionPrimitive {
+    u64 material = mMaterial
+}
+
+struct CCollidableSphere: CCollisionPrimitive {
+    CSphere sphere = mSphere
+}
+
+struct CCollidableAABox: CCollisionPrimitive {
+    CAABB aabb = mAabb
+}
+
+struct CCollidableOBBTreeGroup: CCollisionPrimitive {
+    *COBBTreeGroup container = mContainer
+}
+
+struct COBBTreeGroup {
+    rstl::vector<rstl::autoptr<COBBTree>> trees = mTrees.mCount
+    rstl::vector<CAABB> aabbs = mAabbs.mCount
+    CAABB aabb = mAabox
+}
+
+struct COBBTree {
+    u32 magic = mMagic
+    u32 version = mVersion
+    u32 memsize = mMemsize
+    SIndexData indexData = mIndexData
+}
+
+struct SIndexData {
+    decomp COBBTree::SIndexData
+    // Prime 1's are u32s.
+    rstl::vector<u64> materials = mMaterials.mCount
+    rstl::vector<u8> vertMaterials = mVertMaterials.mCount
+    rstl::vector<u8> edgeMaterials = mEdgeMaterials.mCount
+    rstl::vector<u8> surfaceMaterials = mSurfaceMaterials.mCount
+    rstl::vector<CCollisionEdge> edges = mEdges.mCount
+    rstl::vector<u16> surfaceIndices = mSurfaceIndices.mCount
+    rstl::vector<CVector3f> vertices = mVertices.mCount
+}

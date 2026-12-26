@@ -1,0 +1,5 @@
+struct CHealthInfo {
+    f32 health = mHealth
+    f32 initialHealth = mInitialHealth
+    f32 knockbackResistance = mKnockbackResistance
+}

@@ -110,14 +110,9 @@ impl MenuBar<'_> {
   }
 
   fn overlays_menu(&mut self, ui: &mut egui::Ui) {
-    let game = self.session.version.game();
-    let features = game.features();
+    let features = self.session.version.game().features();
     ui.menu_button("Overlays", |ui| {
-      ui.add_enabled_ui(features.world_entities, |ui| {
-        self.world.render_world_object_menus(ui)
-      })
-      .response
-      .on_disabled_hover_text(format!("Not drawn for {} yet", game.label()));
+      self.world.render_world_object_menus(ui);
       ui.checkbox(
         &mut self.world.settings.tri_picker_enabled,
         "Collision triangle picker",

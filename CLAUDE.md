@@ -51,8 +51,9 @@ If either is not available, and you need to use them, prompt the user to clone t
   `ClassResolver` (`src/mem/modules.rs`), never by comparing vtable addresses.
 - Material bits differ: `Solid` is bit 19 in Prime 1 and 59 in Echoes. `CMaterialList`'s constants
   are Prime 1's; shared code uses `CMaterialList::solid(game)` and `flipped_tri(game)`.
-- Echoes' 3D view only has the rooms, the player and the game camera so far. Entities need entries
-  in `classify` (`src/world/renderer/entities/mod.rs`) and `GameFeatures::world_entities`.
+- Each game has its own table of how entities are drawn (`src/world/renderer/entities/mod.rs`).
+  `docs/echoes-entities.md` lists the Echoes ones that still need work.
+- Trigger flags differ too: `trigger_flags` translates Echoes' to Prime 1's.
 
 ## Build & check
 
@@ -67,7 +68,8 @@ cargo fmt
 
 No live Dolphin is available in this environment for most work. Use the `.raw` dump path
 (`mem1.raw` and friends, 0x1800000 bytes of big-endian emulated RAM) for offline testing;
-`mem1_echoes_sanc_temple.raw` is Echoes.
+`mem1_echoes_sanc_temple.raw`, `mem1_main_gyro_chamber.raw` and `mem1_hive_gyro_chamber.raw`
+are Echoes.
 Memory-access code that needs a live process must be manually verified by the user.
 
 ## Conventions (keep consistent across every layer)

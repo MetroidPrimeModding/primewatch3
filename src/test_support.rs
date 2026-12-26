@@ -42,6 +42,22 @@ pub fn load_mem1_echoes() -> Option<GameMemory> {
   load_dump("PRIMEWATCH_MEM1_ECHOES_RAW", "mem1_echoes_sanc_temple.raw")
 }
 
+/// A G2ME01 dump taken in Main Gyro Chamber: moving platforms and every trigger shape.
+pub fn load_mem1_echoes_gyro() -> Option<GameMemory> {
+  load_dump(
+    "PRIMEWATCH_MEM1_ECHOES_GYRO_RAW",
+    "mem1_main_gyro_chamber.raw",
+  )
+}
+
+/// A G2ME01 dump taken in Hive Gyro Chamber, in Dark Aether: safe zones and a pickup.
+pub fn load_mem1_echoes_hive_gyro() -> Option<GameMemory> {
+  load_dump(
+    "PRIMEWATCH_MEM1_ECHOES_HIVE_GYRO_RAW",
+    "mem1_hive_gyro_chamber.raw",
+  )
+}
+
 pub fn approx(a: Vec3, b: Vec3) {
   assert!((a - b).length() < 1e-3, "{a:?} != {b:?}");
 }

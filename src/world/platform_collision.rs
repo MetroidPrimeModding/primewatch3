@@ -22,7 +22,7 @@ use glam::Vec3;
 use crate::ctx::Ctx;
 use crate::mem::math_utils::read_as_vec3;
 use crate::structs::prime_structs::GameInstance;
-use crate::world::collision_mesh::{CMaterialList, CollisionMesh};
+use crate::world::collision_mesh::{CMaterialList, CollisionMesh, read_material};
 
 /// `COBBTree::x0_magic` — `verify_deaf_babe` rejects anything else. Doubles as a
 /// cheap validation that the whole pointer walk landed on a real tree.
@@ -113,7 +113,7 @@ fn load_obb_tree(ctx: &Ctx, tree: &GameInstance) -> Option<CollisionMesh> {
 
   let idx = tree.get_member(ctx, "indexData")?;
 
-  let materials = read_u32_vec(ctx, &idx.get_member(ctx, "materials")?)?;
+  let materials = read_material_vec(ctx, &idx.get_member(ctx, "materials")?)?;
   let edges = read_edge_vec(ctx, &idx.get_member(ctx, "edges")?)?;
   let surface_materials = read_u8_vec(ctx, &idx.get_member(ctx, "surfaceMaterials")?)?;
   let surface_indices = read_u16_vec(ctx, &idx.get_member(ctx, "surfaceIndices")?)?;
@@ -127,10 +127,7 @@ fn load_obb_tree(ctx: &Ctx, tree: &GameInstance) -> Option<CollisionMesh> {
     game: ctx.version.game(),
     raw_verts: verts,
     raw_edges: edges,
-    materials: materials
-      .into_iter()
-      .map(|m| CMaterialList(m as u64))
-      .collect(),
+    materials,
     raw_polys: Vec::with_capacity(surf_count),
     raw_poly_materials: Vec::with_capacity(surf_count),
     ..Default::default()
@@ -163,14 +160,10 @@ fn vec_len(ctx: &Ctx, vec: &GameInstance) -> Option<u32> {
   Some(vec.get_member(ctx, "count")?.read_u32(ctx)?.min(COUNT_CAP))
 }
 
-fn read_u32_vec(ctx: &Ctx, vec: &GameInstance) -> Option<Vec<u32>> {
+fn read_material_vec(ctx: &Ctx, vec: &GameInstance) -> Option<Vec<CMaterialList>> {
   let n = vec_len(ctx, vec)?;
   let first = vec.get_member(ctx, "first")?;
-  Some(
-    (0..n)
-      .map(|i| first.element(ctx, i).read_u32(ctx).unwrap_or(0))
-      .collect(),
-  )
+  Some((0..n).map(|i| read_material(ctx, &first, i)).collect())
 }
 
 fn read_u16_vec(ctx: &Ctx, vec: &GameInstance) -> Option<Vec<u16>> {
@@ -231,7 +224,7 @@ mod tests {
   use crate::mem::game_object_utils::get_all_objects;
   use crate::mem::game_version::GameVersion;
   use crate::mem::math_utils::read_as_transform;
-  use crate::test_support::{load_defs, load_dump};
+  use crate::test_support::{load_defs, load_defs_for, load_dump, load_mem1_echoes_gyro};
 
   /// The platform-collision dump: editor id `0x0014009B` is a platform with a
   /// `treeGroup`, Samus standing on it.
@@ -391,5 +384,45 @@ mod tests {
         "toad collision center {center:?} not in any area AABB"
       );
     }
+  }
+
+  /// A hull's bounds as the game worked them out are in its container.
+  #[test]
+  fn echoes_hulls_fill_the_games_bounds() {
+    let Some(mem) = load_mem1_echoes_gyro() else {
+      return;
+    };
+    let version = GameVersion::EchoesNtscU;
+    let structs = load_defs_for(version);
+    let ctx = Ctx::new(&structs, &mem, version);
+    let mut hulls = 0;
+    for entity in get_all_objects(&ctx).values() {
+      let Some(container) = obb_group_container_addr(&ctx, entity, "treeGroup") else {
+        continue;
+      };
+      hulls += 1;
+      let meshes = load_obb_group_meshes(&ctx, entity, "treeGroup").unwrap();
+      let min = meshes.iter().map(|m| m.min).reduce(Vec3::min).unwrap();
+      let max = meshes.iter().map(|m| m.max).reduce(Vec3::max).unwrap();
+      let aabb = GameInstance::new(container, "COBBTreeGroup").member(&ctx, "aabb");
+      let want_min = read_as_vec3(&ctx, &aabb.member(&ctx, "min")).unwrap();
+      let want_max = read_as_vec3(&ctx, &aabb.member(&ctx, "max")).unwrap();
+      // The game's comes from oriented boxes, so it can be a bit bigger.
+      assert!(
+        min.cmpge(want_min - 0.05).all() && max.cmple(want_max + 0.05).all(),
+        "{}: {min}..{max}, the game has {want_min}..{want_max}",
+        entity.type_name
+      );
+      for mesh in &meshes {
+        assert_eq!(mesh.verts.len(), mesh.tri_count() * 3);
+        let materials = mesh.raw_poly_materials.iter();
+        assert!(
+          materials
+            .clone()
+            .all(|&m| (m as usize) < mesh.materials.len())
+        );
+      }
+    }
+    assert_eq!(hulls, 24);
   }
 }

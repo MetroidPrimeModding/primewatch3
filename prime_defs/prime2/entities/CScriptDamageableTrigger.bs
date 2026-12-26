@@ -1,0 +1,6 @@
+struct CScriptDamageableTrigger: CActor {
+    CAABB bounds = mBounds
+    CHealthInfo health = mHealth
+    bool notOccluded = mNotOccluded
+    bool invulnerable = mInvulnerable
+}

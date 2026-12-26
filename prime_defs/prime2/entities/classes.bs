@@ -76,7 +76,6 @@ struct CScriptCamera: CActor {}
 struct CScriptCameraPitch: CActor {}
 struct CScriptCannonBall: CActor {}
 struct CScriptCoverPoint: CActor {}
-struct CScriptDamageableTrigger: CActor {}
 struct CScriptEMPulse: CActor {}
 struct CScriptEffect: CActor {}
 struct CScriptFogOverlay: CActor {}
@@ -85,7 +84,6 @@ struct CScriptGrapplePoint: CActor {}
 struct CScriptGuiScreen: CActor {}
 struct CScriptHUDHint: CActor {}
 struct CScriptPathMeshCtrl: CActor {}
-struct CScriptPickup: CActor {}
 struct CScriptPlayerProxy: CActor {}
 struct CScriptPlayerTurret: CActor {}
 struct CScriptPointOfInterest: CActor {}
@@ -103,7 +101,6 @@ struct CScriptSubtitle: CActor {}
 struct CScriptSurfaceCamera: CActor {}
 struct CScriptTargetingPoint: CActor {}
 struct CScriptTextPane: CActor {}
-struct CScriptTrigger: CActor {}
 struct CScriptVisorFlare: CActor {}
 struct CScriptVisorGoo: CActor {}
 struct CScriptWaypoint: CActor {}
@@ -115,7 +112,6 @@ struct CSplinterCable: CActor {}
 struct CSplitterBeamEffect: CActor {}
 struct CSwarmBasics: CActor {}
 struct CUnknownActor137: CActor {}
-struct CWeapon: CActor {}
 
 // CEffect
 struct CCollisionTracker: CEffect {}
@@ -150,8 +146,6 @@ struct CScriptGuiFrontEndScreen: CScriptGuiScreen {}
 
 // CScriptTrigger
 struct CScriptSteam: CScriptTrigger {}
-struct CScriptTriggerEllipsoid: CScriptTrigger {}
-struct CScriptTriggerOrientated: CScriptTrigger {}
 struct CScriptWater: CScriptTrigger {}
 
 // CScriptTriggerEllipsoid
@@ -174,11 +168,8 @@ struct CPlantScarabSwarm: CSwarmBasics {}
 
 // CWeapon
 struct CBlackHole: CWeapon {}
-struct CBomb: CWeapon {}
 struct CBouncingBomb: CWeapon {}
-struct CGameProjectile: CWeapon {}
 struct CHomingBlob: CWeapon {}
-struct CPowerBomb: CWeapon {}
 struct CScattershotProjectile: CWeapon {}
 
 // CGameProjectile
@@ -203,28 +194,21 @@ struct CSonicProjectile: CEnergyProjectile {}
 struct CTargetableProjectile: CEnergyProjectile {}
 
 // CPhysicsActor
-struct CAi: CPhysicsActor {}
 struct CAmbientAI: CPhysicsActor {}
 struct CBoostBallGuardian: CPhysicsActor {}
 struct CBouncyGrenade: CPhysicsActor {}
-struct CCollisionActor: CPhysicsActor {}
 struct CDarkSamusBoostBall: CPhysicsActor {}
 struct CEmperorIngStage1Tip: CPhysicsActor {}
 struct CGrenchlerTail: CPhysicsActor {}
 struct CIngPuddle: CPhysicsActor {}
 struct CSandwormEye: CPhysicsActor {}
-struct CScriptActor: CPhysicsActor {}
 struct CScriptCoin: CPhysicsActor {}
 struct CScriptDebris: CPhysicsActor {}
 struct CScriptDestructibleBarrier: CPhysicsActor {}
-struct CScriptDock: CPhysicsActor {}
-struct CScriptDoor: CPhysicsActor {}
-struct CScriptPlatform: CPhysicsActor {}
 struct CSporbNeedle: CPhysicsActor {}
 
 // CAi
 struct CAIMannedTurret: CAi {}
-struct CPatterned: CAi {}
 
 // CPatterned
 struct CAtomicAlpha: CPatterned {}
