@@ -2,16 +2,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use super::types::{ActorRenderConfig, CullType, TriggerRenderConfig};
-
-/// The renderer's values of everything a [`Change`] can touch.
-#[derive(Clone, Copy, Debug)]
-pub struct ViewSettings {
-  pub culling: CullType,
-  pub hide_in_front: bool,
-  pub triggers: TriggerRenderConfig,
-  pub actors: ActorRenderConfig,
-}
+use super::types::{CullType, WorldSettings};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Group {
@@ -47,7 +38,7 @@ pub enum Toggle {
   AllActors,
 }
 
-type Slot = fn(&mut ViewSettings) -> &mut bool;
+type Slot = fn(&mut WorldSettings) -> &mut bool;
 
 impl Toggle {
   /// In menu order.
@@ -83,7 +74,7 @@ impl Toggle {
     use Group::{Actors, Culling, Triggers};
     match self {
       Toggle::HideInFront => (Culling, "Hide geometry in front of player", |s| {
-        &mut s.hide_in_front
+        &mut s.player_clip.enabled
       }),
       Toggle::DetectPlayer => (Triggers, "detectPlayer", |s| &mut s.triggers.detect_player),
       Toggle::DetectAi => (Triggers, "detectAi", |s| &mut s.triggers.detect_ai),
@@ -139,7 +130,7 @@ impl Toggle {
     self.info().1
   }
 
-  pub fn get(self, settings: &ViewSettings) -> bool {
+  pub fn get(self, settings: &WorldSettings) -> bool {
     *(self.info().2)(&mut { *settings })
   }
 }
@@ -171,7 +162,7 @@ impl Change {
     }
   }
 
-  pub fn apply(self, settings: &mut ViewSettings) {
+  pub fn apply(self, settings: &mut WorldSettings) {
     match self {
       Change::Culling(c) => settings.culling = c,
       Change::Toggle(t, on) => *(t.info().2)(settings) = on,
@@ -179,7 +170,7 @@ impl Change {
   }
 
   /// This change's setting, with the value it has in `settings`.
-  pub fn read(self, settings: &ViewSettings) -> Change {
+  pub fn read(self, settings: &WorldSettings) -> Change {
     match self {
       Change::Culling(_) => Change::Culling(settings.culling),
       Change::Toggle(t, _) => Change::Toggle(t, t.get(settings)),

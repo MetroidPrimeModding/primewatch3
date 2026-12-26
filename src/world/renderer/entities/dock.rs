@@ -10,7 +10,7 @@ use super::read_vec3_at;
 
 impl WorldRenderer {
   /// `min`/`max` are inherited from `CPhysicsActor::collisionPrimitive`.
-  pub(super) fn draw_dock(&mut self, ctx: &Ctx, entity: &GameInstance, is_highlighted: bool) {
+  pub fn draw_dock(&mut self, ctx: &Ctx, entity: &GameInstance, is_highlighted: bool) {
     let Some(min) = read_vec3_at(ctx, entity, &["collisionPrimitive", "aabb", "min"]) else {
       return;
     };

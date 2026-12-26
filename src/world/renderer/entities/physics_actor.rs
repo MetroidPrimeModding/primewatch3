@@ -41,7 +41,7 @@ enum PrimShape {
 /// Physics-actor bounding-box fallback chain: `collisionPrimitive`
 /// aabb (`pos`-offset) -> `baseBoundingBox` (`pos`-offset) -> `renderBounds`
 /// (**no** `pos` offset).
-pub(crate) fn physics_actor_bbox(
+pub fn physics_actor_bbox(
   pos: Vec3,
   collision_primitive: (Vec3, Vec3),
   base_bounding_box: (Vec3, Vec3),
@@ -72,7 +72,7 @@ impl WorldRenderer {
   ///
   /// Subclasses with a richer representation (e.g. `CScriptPlatform`'s
   /// `COBBTree`) draw that instead and skip this.
-  pub(super) fn draw_physics_actor_collision(
+  pub fn draw_physics_actor_collision(
     &mut self,
     ctx: &Ctx,
     entity: &GameInstance,
@@ -111,12 +111,7 @@ impl WorldRenderer {
   /// classes inherit `CPhysicsActor`'s (translation + `primitiveOffset`, no
   /// rotation), but `CPuddleToadGamma` overrides it to the full actor transform
   /// (like `CScriptPlatform`), so its OBB hull rotates with the actor.
-  pub(super) fn draw_ai_collision(
-    &mut self,
-    ctx: &Ctx,
-    entity: &GameInstance,
-    is_highlighted: bool,
-  ) {
+  pub fn draw_ai_collision(&mut self, ctx: &Ctx, entity: &GameInstance, is_highlighted: bool) {
     let Some(&(_, member, shape)) = OVERRIDDEN_COLLISION_PRIMITIVES
       .iter()
       .find(|(class, ..)| entity.extends_class(ctx, class))
@@ -187,7 +182,7 @@ impl WorldRenderer {
   /// added to the immediate buffer here (it tracks the live transform). Returns
   /// whether a hull is present — the caller falls back to a simple primitive
   /// when it isn't.
-  pub(super) fn sync_obb_hull(
+  pub fn sync_obb_hull(
     &mut self,
     ctx: &Ctx,
     owner: &GameInstance,
@@ -272,12 +267,7 @@ impl WorldRenderer {
     }
   }
 
-  pub(super) fn draw_physics_actor(
-    &mut self,
-    ctx: &Ctx,
-    entity: &GameInstance,
-    is_highlighted: bool,
-  ) {
+  pub fn draw_physics_actor(&mut self, ctx: &Ctx, entity: &GameInstance, is_highlighted: bool) {
     let Some(transform) = read_transform_member(ctx, entity, "transform") else {
       return;
     };

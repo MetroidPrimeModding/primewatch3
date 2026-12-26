@@ -9,11 +9,11 @@ use glam::{Mat4, Vec3};
 /// `elevation` is measured from the horizontal plane (`0` = level with the
 /// horizon, `FRAC_PI_2` = straight up); `azimuth` rotates around Z and is
 /// irrelevant at `elevation == +/-FRAC_PI_2`. Shared by the scene light
-/// (`WorldRenderer::light_azimuth` / `light_elevation`) and the shadow's own,
+/// (`WorldSettings::light_azimuth` / `light_elevation`) and the shadow's own,
 /// optionally independent, direction (`ShadowConfig::azimuth` / `elevation`)
 /// so "straight down" is exactly representable (`elevation = FRAC_PI_2` gives
 /// exactly `Vec3::Z`, no floating-point drift from a stored vector).
-pub(super) fn dir_from_azimuth_elevation(azimuth: f32, elevation: f32) -> Vec3 {
+pub fn dir_from_azimuth_elevation(azimuth: f32, elevation: f32) -> Vec3 {
   let (el_sin, el_cos) = elevation.sin_cos();
   let (az_sin, az_cos) = azimuth.sin_cos();
   Vec3::new(el_cos * az_cos, el_cos * az_sin, el_sin)
@@ -37,11 +37,7 @@ const FAR_MARGIN: f32 = 30.0;
 /// degenerate look-at. A zero `light_dir` (shouldn't happen in practice, since
 /// callers normalize a fixed default) returns `Mat4::IDENTITY` rather than
 /// dividing by zero.
-pub(super) fn player_light_view_proj(
-  player_center: Vec3,
-  light_dir: Vec3,
-  half_extent: f32,
-) -> Mat4 {
+pub fn player_light_view_proj(player_center: Vec3, light_dir: Vec3, half_extent: f32) -> Mat4 {
   let light_dir = light_dir.normalize_or_zero();
   if light_dir == Vec3::ZERO {
     return Mat4::IDENTITY;

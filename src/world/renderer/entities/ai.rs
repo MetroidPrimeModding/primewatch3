@@ -10,7 +10,7 @@ use super::walk_member;
 
 impl WorldRenderer {
   /// The physics-actor drawing plus a `healthInfo.health` label over the actor.
-  pub(super) fn draw_ai(&mut self, ctx: &Ctx, entity: &GameInstance, is_highlighted: bool) {
+  pub fn draw_ai(&mut self, ctx: &Ctx, entity: &GameInstance, is_highlighted: bool) {
     self.draw_physics_actor(ctx, entity, is_highlighted);
 
     if let Some(screen) = self.screenspace_pos_for_physics_actor(ctx, entity)

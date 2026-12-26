@@ -15,13 +15,13 @@ use super::camera::orbit_z_nudge;
 use super::types::OrbitPlayerCameraOrigin;
 use super::{ObbGpuHull, WorldRenderer};
 
-pub(super) fn clamp_size(size: (u32, u32)) -> (u32, u32) {
+pub fn clamp_size(size: (u32, u32)) -> (u32, u32) {
   (size.0.max(1), size.1.max(1))
 }
 
 /// Build the offscreen colour + depth targets. Uses the shared
 /// `gl::WORLD_*_FORMAT` consts.
-pub(super) fn create_targets(
+pub fn create_targets(
   device: &wgpu::Device,
   size: (u32, u32),
 ) -> (wgpu::TextureView, wgpu::TextureView) {
@@ -90,7 +90,7 @@ fn evict_unlisted(
 
 impl WorldRenderer {
   /// Sync `mesh_by_mrea` with the areas currently in the world.
-  pub(super) fn update_areas(&mut self, ctx: &Ctx) {
+  pub fn update_areas(&mut self, ctx: &Ctx) {
     let mut listed = Vec::new();
     for area in get_areas(ctx) {
       let Some(mrea) = area.get_member(ctx, "mrea").and_then(|m| m.read_u32(ctx)) else {
@@ -240,8 +240,10 @@ impl WorldRenderer {
     let mut player_pos = self.last_known_non_colliding_pos;
     player_pos.z += orbit_z_nudge(OrbitPlayerCameraOrigin::Center, self.player.is_morphed);
 
-    let light_dir =
-      super::shadow::dir_from_azimuth_elevation(self.light_azimuth, self.light_elevation);
+    let light_dir = super::shadow::dir_from_azimuth_elevation(
+      self.settings.light_azimuth,
+      self.settings.light_elevation,
+    );
 
     // model is identity for every draw: the immediate buffers bake per-vertex
     // transforms and collision verts are already world-space.
@@ -253,7 +255,7 @@ impl WorldRenderer {
       light_dir,
       player_pos,
     );
-    let clip = &self.player_clip_config;
+    let clip = &self.settings.player_clip;
     uniforms.clip_params = Vec4::new(
       clip.cone_radius,
       clip.player_margin,
@@ -267,7 +269,7 @@ impl WorldRenderer {
       self.size.1 as f32,
     );
 
-    let shadow = &self.shadow_config;
+    let shadow = &self.settings.shadow;
     // The shadow can be pointed straight down (or anywhere else) independent
     // of how the scene is actually lit -- e.g. for TAS positioning, where a
     // shadow dropped straight along world Z under the player is more useful
@@ -314,7 +316,7 @@ impl WorldRenderer {
       self.player_tris.draw(&mut shadow_pass);
     }
 
-    let mesh_cull = match self.culling {
+    let mesh_cull = match self.settings.culling {
       super::types::CullType::Back => Some(wgpu::Face::Back),
       super::types::CullType::Front => Some(wgpu::Face::Front),
       super::types::CullType::None => None,
@@ -347,7 +349,7 @@ impl WorldRenderer {
     pass.set_bind_group(0, &self.pipelines.bind_group, &[]);
     pass.set_bind_group(1, &self.pipelines.shadow_tex_bind_group, &[]);
 
-    // (a) collision meshes — honour `self.culling`. OBB hulls are collision
+    // (a) collision meshes — honour `settings.culling`. OBB hulls are collision
     // geometry too, so they ride the same pipeline (world-space, identity
     // model) and the same cull setting as the area meshes.
     pass.set_pipeline(self.pipelines.mesh(false, mesh_cull));

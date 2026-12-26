@@ -15,11 +15,11 @@ fn history_id() -> egui::Id {
   egui::Id::unique("patterned-state-history")
 }
 
-pub(super) fn clear_history(egui_ctx: &egui::Context) {
+pub fn clear_history(egui_ctx: &egui::Context) {
   egui_ctx.data_mut(|d| d.remove::<HistoryMap>(history_id()));
 }
 
-pub(super) fn render_patterned_window(
+pub fn render_patterned_window(
   egui_ctx: &egui::Context,
   ctx: &Ctx,
   objects: &BTreeMap<TUniqueID, GameInstance>,
@@ -194,7 +194,7 @@ fn render_graph(ui: &mut egui::Ui, graph: &FsmGraph, recent: [Option<usize>; HIS
     });
 }
 
-pub(super) fn chain_conds_text(chain: &FsmChain) -> String {
+pub fn chain_conds_text(chain: &FsmChain) -> String {
   chain
     .conds
     .iter()
@@ -210,7 +210,7 @@ pub(super) fn chain_conds_text(chain: &FsmChain) -> String {
     .join(" & ")
 }
 
-pub(super) fn chain_text(graph: &FsmGraph, chain: &FsmChain) -> String {
+pub fn chain_text(graph: &FsmGraph, chain: &FsmChain) -> String {
   let target = chain
     .target
     .and_then(|t| graph.states.get(t))

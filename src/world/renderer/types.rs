@@ -241,31 +241,39 @@ impl Default for ShadowConfig {
   }
 }
 
-/// The user-tunable slice of [`super::WorldRenderer`] that's persisted across
-/// runs (see [`crate::ui_state`]). `Default` is the fresh-install state.
+/// The user-tunable part of [`super::WorldRenderer`], persisted across runs
+/// (see [`crate::ui_state`]). `Default` is the fresh-install state.
 #[derive(Clone, Copy, Debug, Serialize, Deserialize)]
 #[serde(default)]
 pub struct WorldSettings {
   pub culling: CullType,
   pub player_clip: PlayerClipConfig,
+  /// Scene light azimuth (radians, rotation around Z). See
+  /// [`super::shadow::dir_from_azimuth_elevation`].
   pub light_azimuth: f32,
+  /// Scene light elevation (radians from the horizon; `FRAC_PI_2` = straight up).
   pub light_elevation: f32,
   pub shadow: ShadowConfig,
   pub camera_mode: CameraMode,
   pub orbit_player_camera_origin: OrbitPlayerCameraOrigin,
+  /// Detached-camera move-speed multiplier.
   pub manual_camera_speed: f32,
   pub show_exact_camera_controls: bool,
   pub show_timeline: bool,
   pub cam_line_length: f32,
   pub triggers: TriggerRenderConfig,
   pub actors: ActorRenderConfig,
+  /// Off by default: the per-frame ray cast scans every loaded area's triangles.
   pub tri_picker_enabled: bool,
+  /// Off by default: it sweeps up to 416 overlap queries against the world per frame.
   pub reposition_failsafe_enabled: bool,
   pub position_trail_enabled: bool,
+  /// Movement-state change markers on the trail.
   pub position_trail_icons: bool,
   pub position_trail_color: TrailColorMode,
   pub shot_path_enabled: bool,
   pub velocity_display: VelocityDisplay,
+  /// How the loading monitor shows resource paths.
   pub resource_name_display: ResourceNameDisplay,
 }
 
@@ -311,4 +319,4 @@ pub struct IconOverlay {
   pub icon: MovementState,
 }
 
-pub(crate) const OVERLAY_LINE_HEIGHT: f32 = 14.0;
+pub const OVERLAY_LINE_HEIGHT: f32 = 14.0;

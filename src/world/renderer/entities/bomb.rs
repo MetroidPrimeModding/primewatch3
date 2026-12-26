@@ -9,13 +9,13 @@ use super::super::WorldRenderer;
 
 /// Fuse-frame gate: `ceil(fuseTimeSeconds * 60) + 1`. The draw is skipped when
 /// this is `<= 0`.
-pub(crate) fn bomb_fuse_frames(fuse_time: f32) -> i32 {
+pub fn bomb_fuse_frames(fuse_time: f32) -> i32 {
   (fuse_time * 60.0).ceil() as i32 + 1
 }
 
 /// Ball-proximity highlight: the passed-in highlight flag is discarded and this
 /// predicate decides. `1.5` is the max distance.
-pub(crate) fn bomb_proximity_highlight(player_pos: Vec3, bomb_pos: Vec3) -> bool {
+pub fn bomb_proximity_highlight(player_pos: Vec3, bomb_pos: Vec3) -> bool {
   let pos_to_ball = player_pos + Vec3::new(0.0, 0.0, 0.7) - bomb_pos;
   pos_to_ball.length() < 1.5 && pos_to_ball.z >= -0.7
 }
@@ -24,7 +24,7 @@ impl WorldRenderer {
   /// The passed-in `_is_highlighted` is intentionally ignored — it is recomputed
   /// from ball proximity. The fuse-frame count is queued as a screen-space
   /// overlay.
-  pub(super) fn draw_bomb(&mut self, ctx: &Ctx, entity: &GameInstance, _is_highlighted: bool) {
+  pub fn draw_bomb(&mut self, ctx: &Ctx, entity: &GameInstance, _is_highlighted: bool) {
     let Some(fuse_time) = entity
       .get_member(ctx, "fuseTime")
       .and_then(|m| m.read_f32(ctx))

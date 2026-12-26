@@ -36,7 +36,7 @@ fn opt<T: Clone + Send + Sync + 'static>(v: Option<T>) -> Dynamic {
   v.map(Dynamic::from).unwrap_or(Dynamic::UNIT)
 }
 
-pub(super) fn register_math_api(engine: &mut Engine) {
+pub fn register_math_api(engine: &mut Engine) {
   engine
     .register_type_with_name::<Vec3>("Vec3")
     .register_type_with_name::<Quat>("Quat")

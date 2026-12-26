@@ -24,7 +24,7 @@ pub struct WindowAnchor {
   pub offset: (f32, f32),
 }
 
-pub(super) fn parse_anchor(name: &str) -> Result<(AnchorAlign, AnchorAlign), String> {
+pub fn parse_anchor(name: &str) -> Result<(AnchorAlign, AnchorAlign), String> {
   use AnchorAlign::*;
   match name {
     "left_top" => Ok((Min, Min)),
@@ -51,7 +51,7 @@ pub struct CustomInspectorWindow {
 }
 
 impl CustomInspectorWindow {
-  pub(super) fn new(title: String) -> Self {
+  pub fn new(title: String) -> Self {
     CustomInspectorWindow {
       title,
       title_bar: true,
@@ -60,13 +60,13 @@ impl CustomInspectorWindow {
     }
   }
 
-  pub(super) fn add_instance(&mut self, label: String, instance: GameInstance) {
+  pub fn add_instance(&mut self, label: String, instance: GameInstance) {
     self
       .rows
       .push(CustomInspectorRow::Instance { label, instance });
   }
 
-  pub(super) fn add_text(&mut self, text: String) {
+  pub fn add_text(&mut self, text: String) {
     self.rows.push(CustomInspectorRow::Text(text));
   }
 }

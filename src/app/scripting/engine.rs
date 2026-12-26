@@ -27,7 +27,7 @@ fn opt_dyn<T: Into<Dynamic>>(v: Option<T>) -> Dynamic {
 // Engine construction
 // ---------------------------------------------------------------------------
 
-pub(super) fn build_engine() -> Engine {
+pub fn build_engine() -> Engine {
   let mut engine = Engine::new();
 
   // A script re-runs every frame on the render thread: cap it so a runaway

@@ -11,7 +11,7 @@ use crate::world::renderer::WorldSettings;
 /// fields) still loads with the rest of its settings intact.
 #[derive(Serialize, Deserialize)]
 #[serde(default)]
-pub(crate) struct Settings {
+pub struct Settings {
   world: WorldSettings,
   frame_limit: FrameLimit,
   show_raw_data_view: bool,
@@ -40,35 +40,35 @@ impl Default for Settings {
 }
 
 impl App {
-  pub(super) fn settings(&self, window: &AppWindow) -> Settings {
+  pub fn settings(&self, window: &AppWindow) -> Settings {
     Settings {
-      world: window.world.settings(),
+      world: window.world.user_settings(),
       frame_limit: window.frame_limit,
-      show_raw_data_view: self.show_raw_data_view,
-      show_patterned_window: self.show_patterned_window,
-      show_globals_window: self.show_globals_window,
-      show_objects_window: self.show_objects_window,
-      exact_values: self.inspector.exact_values,
-      show_active_in_table_only: self.show_active_in_table_only,
-      show_scripting: self.scripts.show_window,
+      show_raw_data_view: self.panels.show_raw_data,
+      show_patterned_window: self.panels.show_patterned,
+      show_globals_window: self.panels.show_globals,
+      show_objects_window: self.panels.objects.open,
+      exact_values: self.panels.inspector.exact_values,
+      show_active_in_table_only: self.panels.objects.show_active_only,
+      show_scripting: self.session.scripts.show_window,
     }
   }
 
-  pub(super) fn apply_settings(&mut self, window: &mut AppWindow, s: &Settings) {
+  pub fn apply_settings(&mut self, window: &mut AppWindow, s: &Settings) {
     window.world.apply_settings(&s.world);
     if s.frame_limit != window.frame_limit {
       window.set_frame_limit(s.frame_limit);
     }
-    self.show_raw_data_view = s.show_raw_data_view;
-    self.show_patterned_window = s.show_patterned_window;
-    self.show_globals_window = s.show_globals_window;
-    self.show_objects_window = s.show_objects_window;
-    self.inspector.exact_values = s.exact_values;
-    self.show_active_in_table_only = s.show_active_in_table_only;
-    self.scripts.show_window = s.show_scripting;
+    self.panels.show_raw_data = s.show_raw_data_view;
+    self.panels.show_patterned = s.show_patterned_window;
+    self.panels.show_globals = s.show_globals_window;
+    self.panels.objects.open = s.show_objects_window;
+    self.panels.inspector.exact_values = s.exact_values;
+    self.panels.objects.show_active_only = s.show_active_in_table_only;
+    self.session.scripts.show_window = s.show_scripting;
   }
 
-  pub(super) fn save_ui_state(&self) {
+  pub fn save_ui_state(&self) {
     if let Some(window) = self.window.as_ref() {
       crate::ui_state::save(&window.egui_ctx, &window.window, &self.settings(window));
     }

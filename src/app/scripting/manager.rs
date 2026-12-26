@@ -13,7 +13,7 @@ use super::engine::build_engine;
 use super::env::ScriptFrame;
 use super::window::CustomInspectorWindow;
 
-pub(super) const SCRIPT_DIR: &str = "scripts";
+pub const SCRIPT_DIR: &str = "scripts";
 
 const ENABLED_STATE_PATH: &str = "./primewatch_scripts.ron";
 

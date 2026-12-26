@@ -2,7 +2,7 @@
 
 /// A minimal read-only hex dump over the MEM1 snapshot — a small custom table
 /// rather than adding `egui_memory_editor`. Offsets are raw snapshot offsets (base 0)
-pub(super) fn render_raw_data_view(ui: &mut egui::Ui, data: &[u8]) {
+pub fn render_raw_data_view(ui: &mut egui::Ui, data: &[u8]) {
   const BYTES_PER_ROW: usize = 16;
   let rows = data.len().div_ceil(BYTES_PER_ROW);
   let row_h = ui.text_style_height(&egui::TextStyle::Monospace);

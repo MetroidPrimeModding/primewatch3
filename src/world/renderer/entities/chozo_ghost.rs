@@ -12,7 +12,7 @@ use super::super::WorldRenderer;
 impl WorldRenderer {
   /// Draws the `CAi` body then a magenta line to the ghost's cover point
   /// (resolved by slot id `coverPoint & 0x3FF` in the object map).
-  pub(super) fn draw_chozo_ghost(
+  pub fn draw_chozo_ghost(
     &mut self,
     ctx: &Ctx,
     entity: &GameInstance,

@@ -7,8 +7,8 @@ use egui::{Align2, Color32, DragValue, FontId, Pos2, Rect, Sense, Stroke, pos2, 
 use super::WorldRenderer;
 use super::camera::{self, CameraParams, CameraResult};
 use super::timeline::{Ease, Pose, Timeline, sidecar_path};
-use super::timeline_settings::{CULL_TYPES, Change, Group, Toggle, ViewSettings, cull_name};
-use super::types::CameraMode;
+use super::timeline_settings::{CULL_TYPES, Change, Group, Toggle, cull_name};
+use super::types::{CameraMode, WorldSettings};
 use crate::toast::Toasts;
 
 const LABEL_WIDTH: f32 = 56.0;
@@ -45,7 +45,6 @@ struct Blend {
 }
 
 pub struct TimelineState {
-  pub show: bool,
   timeline: Timeline,
   recording: Option<PathBuf>,
   /// Where edits are saved. `None` without a recording, or when its timeline couldn't be read,
@@ -68,19 +67,9 @@ pub struct TimelineState {
   last_frame: u64,
 }
 
-impl TimelineState {
-  pub fn new(show: bool) -> Self {
-    Self {
-      show,
-      ..Default::default()
-    }
-  }
-}
-
 impl Default for TimelineState {
   fn default() -> Self {
     Self {
-      show: true,
       timeline: Timeline::default(),
       recording: None,
       path: None,
@@ -127,7 +116,6 @@ impl WorldRenderer {
     self.release_timeline();
     let state = &mut self.timeline;
     *state = TimelineState {
-      show: state.show,
       drive: state.drive,
       recording: recording.map(Path::to_path_buf),
       ..Default::default()
@@ -159,35 +147,9 @@ impl WorldRenderer {
     }
   }
 
-  fn view_settings(&self) -> ViewSettings {
-    ViewSettings {
-      culling: self.culling,
-      hide_in_front: self.player_clip_config.enabled,
-      triggers: self.trigger_render_config,
-      actors: self.actor_render_config,
-    }
-  }
-
-  /// [`view_settings`](Self::view_settings) as they would be without the timeline.
-  pub(super) fn own_view_settings(&self) -> ViewSettings {
-    let mut view = self.view_settings();
-    for change in &self.timeline.own {
-      change.apply(&mut view);
-    }
-    view
-  }
-
-  fn set_view_settings(&mut self, view: ViewSettings) {
-    self.culling = view.culling;
-    self.player_clip_config.enabled = view.hide_in_front;
-    self.trigger_render_config = view.triggers;
-    self.actor_render_config = view.actors;
-  }
-
   /// Hands the settings the timeline replaced back to the user.
   fn release_timeline(&mut self) {
-    let view = self.own_view_settings();
-    self.set_view_settings(view);
+    self.timeline.restore_replaced(&mut self.settings);
     self.timeline.own.clear();
     self.timeline.blend = None;
     self.timeline.applied = None;
@@ -207,15 +169,13 @@ impl WorldRenderer {
     self.release_timeline();
     self.timeline.applied = Some(at);
 
-    let mut view = self.view_settings();
     let state = &mut self.timeline;
     for change in state.timeline.settings_at(frame) {
       if !state.own.iter().any(|c| c.same_setting(change)) {
-        state.own.push(change.read(&view));
+        state.own.push(change.read(&self.settings));
       }
-      change.apply(&mut view);
+      change.apply(&mut self.settings);
     }
-    self.set_view_settings(view);
 
     let timeline = &self.timeline.timeline;
     let Some(mode) = timeline.mode_at(frame) else {
@@ -233,7 +193,7 @@ impl WorldRenderer {
       })
     });
     self.timeline.blend = blend;
-    self.camera_mode = mode;
+    self.settings.camera_mode = mode;
     // With no pose, the usual mode switch keeps the eye where it is.
     match pose {
       Some(Pose::Follow {
@@ -252,8 +212,12 @@ impl WorldRenderer {
   }
 
   /// `view`, eased toward the next mode's camera if the timeline is blending.
-  pub(super) fn blend_camera(&self, params: &CameraParams, view: CameraResult) -> CameraResult {
-    let Some(blend) = self.timeline.blend.filter(|b| b.from == self.camera_mode) else {
+  pub fn blend_camera(&self, params: &CameraParams, view: CameraResult) -> CameraResult {
+    let Some(blend) = self
+      .timeline
+      .blend
+      .filter(|b| b.from == self.settings.camera_mode)
+    else {
       return view;
     };
     let mut next = *params;
@@ -275,7 +239,7 @@ impl WorldRenderer {
   }
 
   fn current_pose(&self) -> Option<Pose> {
-    match self.camera_mode {
+    match self.settings.camera_mode {
       CameraMode::FollowPlayer => Some(Pose::Follow {
         yaw: self.yaw,
         pitch: self.pitch,
@@ -294,14 +258,14 @@ impl WorldRenderer {
   /// Returns the frame to seek to.
   pub fn render_timeline(&mut self, ui: &mut egui::Ui, frame: u64, last: u64) -> Option<u64> {
     // No recording: it is still being written.
-    if !self.timeline.show || self.timeline.recording.is_none() {
+    if !self.settings.show_timeline || self.timeline.recording.is_none() {
       return None;
     }
     let now = Now {
       frame,
-      mode: self.camera_mode,
+      mode: self.settings.camera_mode,
       pose: self.current_pose(),
-      view: self.view_settings(),
+      settings: self.settings,
     };
     let state = &mut self.timeline;
     let mut seek = None;
@@ -318,10 +282,17 @@ struct Now {
   frame: u64,
   mode: CameraMode,
   pose: Option<Pose>,
-  view: ViewSettings,
+  settings: WorldSettings,
 }
 
 impl TimelineState {
+  /// Puts the user's values of the settings the timeline has replaced back into `settings`.
+  pub fn restore_replaced(&self, settings: &mut WorldSettings) {
+    for change in &self.own {
+      change.apply(settings);
+    }
+  }
+
   fn flush(&mut self) -> Result<(), String> {
     let revision = self.timeline.revision;
     let Some(path) = self
@@ -371,7 +342,9 @@ impl TimelineState {
           }
         }
       });
-      ui.menu_button("Set here", |ui| self.settings_menu(ui, frame, &now.view));
+      ui.menu_button("Set here", |ui| {
+        self.settings_menu(ui, frame, &now.settings)
+      });
       previous |= ui.button("⏮").on_hover_text("Previous key ([)").clicked();
       next |= ui.button("⏭").on_hover_text("Next key (])").clicked();
       if ui
@@ -438,7 +411,7 @@ impl TimelineState {
     }
   }
 
-  fn settings_menu(&mut self, ui: &mut egui::Ui, frame: u64, current: &ViewSettings) {
+  fn settings_menu(&mut self, ui: &mut egui::Ui, frame: u64, current: &WorldSettings) {
     // What the timeline has on this frame, else what is on screen.
     let mut here = *current;
     for change in self.timeline.settings_at(frame) {
@@ -892,7 +865,7 @@ impl TimelineState {
           ui.separator();
           if ui.button(change.describe()).clicked() {
             let next = change.next_value();
-            self.timeline.set_change(at, next, next.read(&now.view));
+            self.timeline.set_change(at, next, next.read(&now.settings));
           }
           if ui
             .small_button("×")
@@ -979,7 +952,7 @@ fn pose_fields(ui: &mut egui::Ui, pose: &mut Pose) {
 
 #[cfg(test)]
 mod tests {
-  use super::super::types::{ActorRenderConfig, CullType, TriggerRenderConfig};
+  use super::super::types::CullType;
   use super::*;
 
   #[test]
@@ -999,12 +972,7 @@ mod tests {
       frame: 10,
       mode: CameraMode::FollowPlayer,
       pose: Some(follow),
-      view: ViewSettings {
-        culling: CullType::Back,
-        hide_in_front: true,
-        triggers: TriggerRenderConfig::default(),
-        actors: ActorRenderConfig::default(),
-      },
+      settings: WorldSettings::default(),
     };
     let ctx = egui::Context::default();
     for selection in [
@@ -1024,5 +992,22 @@ mod tests {
       });
       output.textures_delta.clear();
     }
+  }
+
+  #[test]
+  fn restoring_only_touches_what_the_timeline_replaced() {
+    let state = TimelineState {
+      own: vec![
+        Change::Culling(CullType::None),
+        Change::Toggle(Toggle::HideInFront, false),
+      ],
+      ..Default::default()
+    };
+    let mut settings = WorldSettings::default();
+    settings.triggers.water = false;
+    state.restore_replaced(&mut settings);
+    assert_eq!(settings.culling, CullType::None);
+    assert!(!settings.player_clip.enabled);
+    assert!(!settings.triggers.water);
   }
 }

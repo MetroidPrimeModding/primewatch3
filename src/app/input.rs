@@ -8,7 +8,7 @@ use winit::keyboard::{KeyCode, ModifiersState};
 use crate::world::renderer::{CameraMode, WorldInput};
 
 /// The five ghost-record hotkeys
-pub(super) const GHOST_KEYS: [KeyCode; 5] = [
+pub const GHOST_KEYS: [KeyCode; 5] = [
   KeyCode::Digit1,
   KeyCode::Digit2,
   KeyCode::Digit3,
@@ -19,40 +19,40 @@ pub(super) const GHOST_KEYS: [KeyCode; 5] = [
 /// Raw winit input accumulated between frames, then folded into a [`WorldInput`]
 /// (plus camera / ghost side effects) at the top of each frame.
 #[derive(Default)]
-pub(super) struct InputState {
-  pub(super) keys_down: HashSet<KeyCode>,
-  pub(super) modifiers: ModifiersState,
+pub struct InputState {
+  pub keys_down: HashSet<KeyCode>,
+  pub modifiers: ModifiersState,
 }
 
 /// One-frame-lagged interaction state of the "World" image widget, produced by
 /// the egui pass and consumed by [`InputState::plan`] on the next frame (same
 /// lag pattern as `world_view_px`).
 #[derive(Default, Clone, Copy)]
-pub(super) struct WorldViewInput {
+pub struct WorldViewInput {
   /// Primary-button pointer drag delta over the image since the last frame,
   /// in egui points. Drives camera look (yaw/pitch).
-  pub(super) drag: (f32, f32),
+  pub drag: (f32, f32),
   /// Middle-button pointer drag delta over the image since the last frame, in
   /// egui points. Pans the detached camera (see [`InputState::plan`]).
-  pub(super) middle_drag: (f32, f32),
+  pub middle_drag: (f32, f32),
   /// Scroll delta while hovering the image, in egui points.
-  pub(super) scroll: f32,
+  pub scroll: f32,
   /// Pointer position over the image, in world-target physical pixels
   /// (top-left origin), or `None` when the pointer isn't over the image.
-  pub(super) hover_pos: Option<(f32, f32)>,
+  pub hover_pos: Option<(f32, f32)>,
 }
 
 /// Result of [`InputState::plan`] — a [`WorldInput`] plus the direct renderer
 /// mutations (ghost record/clear, detached-camera movement) and the resolved
 /// mouse-capture state.
-pub(super) struct InputPlan {
-  pub(super) world_input: WorldInput,
-  pub(super) ghost_record: [bool; 5],
-  pub(super) ghost_clear: [bool; 5],
+pub struct InputPlan {
+  pub world_input: WorldInput,
+  pub ghost_record: [bool; 5],
+  pub ghost_clear: [bool; 5],
   /// Net WASD/QE (tripled while Shift is held) plus wheel-dolly plus
   /// middle-drag-pan contribution for `CameraMode::Detached` (`forward = W -
   /// S` plus wheel, `right = A - D` plus pan, `up = E - Q` plus pan).
-  pub(super) detached_move: (f32, f32, f32),
+  pub detached_move: (f32, f32, f32),
 }
 
 impl InputState {
@@ -68,7 +68,7 @@ impl InputState {
   /// faster than someone at 60 FPS. Mouse drag/scroll deltas are already a
   /// measured amount of physical input since the last frame, not a per-frame
   /// constant, so they're left alone.
-  pub(super) fn plan(
+  pub fn plan(
     &self,
     wants_keyboard: bool,
     camera_mode: CameraMode,
