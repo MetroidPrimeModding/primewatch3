@@ -11,12 +11,7 @@ use super::{read_vec3_at, walk_member};
 impl WorldRenderer {
   /// Axis cross on the opaque buffer, then the aabb / sphere / obbTreeGroup
   /// primitive ladder (first non-null wins).
-  pub(super) fn draw_collision_actor(
-    &mut self,
-    ctx: &Ctx,
-    entity: &GameInstance,
-    is_highlighted: bool,
-  ) {
+  pub fn draw_collision_actor(&mut self, ctx: &Ctx, entity: &GameInstance, is_highlighted: bool) {
     let Some(transform) = read_transform_member(ctx, entity, "transform") else {
       return;
     };

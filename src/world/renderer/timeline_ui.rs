@@ -212,7 +212,7 @@ impl WorldRenderer {
   }
 
   /// `view`, eased toward the next mode's camera if the timeline is blending.
-  pub(super) fn blend_camera(&self, params: &CameraParams, view: CameraResult) -> CameraResult {
+  pub fn blend_camera(&self, params: &CameraParams, view: CameraResult) -> CameraResult {
     let Some(blend) = self
       .timeline
       .blend
@@ -287,7 +287,7 @@ struct Now {
 
 impl TimelineState {
   /// Puts the user's values of the settings the timeline has replaced back into `settings`.
-  pub(super) fn restore_replaced(&self, settings: &mut WorldSettings) {
+  pub fn restore_replaced(&self, settings: &mut WorldSettings) {
     for change in &self.own {
       change.apply(settings);
     }

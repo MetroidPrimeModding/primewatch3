@@ -9,7 +9,7 @@ use crate::mem::math_utils::{read_as_quat, read_transform_member, read_vec3_memb
 use crate::structs::prime_structs::GameInstance;
 
 impl WorldRenderer {
-  pub(super) fn read_live_state(&mut self, ctx: &Ctx) {
+  pub fn read_live_state(&mut self, ctx: &Ctx) {
     let sm = get_state_manager(ctx);
     let sm = sm.as_ref();
     self.read_player(ctx, sm);

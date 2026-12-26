@@ -5,7 +5,7 @@ use crate::world::renderer::WorldRenderer;
 impl WorldRenderer {
   /// The door's collision hull and physics-actor shape, each gated by its own
   /// actor render setting.
-  pub(super) fn draw_door(&mut self, ctx: &Ctx, entity: &GameInstance, is_highlighted: bool) {
+  pub fn draw_door(&mut self, ctx: &Ctx, entity: &GameInstance, is_highlighted: bool) {
     if self.settings.actors.render_physics_collision {
       self.draw_physics_actor_collision(ctx, entity, is_highlighted);
     }

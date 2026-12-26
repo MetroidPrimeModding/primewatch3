@@ -12,10 +12,10 @@ use crate::mem::game_object_utils::{TUniqueID, patterned_state_address};
 use crate::structs::prime_structs::GameInstance;
 
 /// How many past states are kept.
-pub(super) const HISTORY_LEN: usize = 2;
+pub const HISTORY_LEN: usize = 2;
 
 #[derive(Clone, Debug, Default, PartialEq)]
-pub(super) struct StateHistory {
+pub struct StateHistory {
   current: Option<u32>,
   /// Most recent first.
   previous: Vec<u32>,
@@ -23,7 +23,7 @@ pub(super) struct StateHistory {
 
 impl StateHistory {
   /// `None` (no state yet) leaves the history untouched.
-  pub(super) fn observe(&mut self, state: Option<u32>) {
+  pub fn observe(&mut self, state: Option<u32>) {
     let Some(state) = state else { return };
     if self.current == Some(state) {
       return;
@@ -35,19 +35,15 @@ impl StateHistory {
   }
 
   /// Most recent first.
-  pub(super) fn previous(&self) -> &[u32] {
+  pub fn previous(&self) -> &[u32] {
     &self.previous
   }
 }
 
-pub(super) type HistoryMap = HashMap<TUniqueID, StateHistory>;
+pub type HistoryMap = HashMap<TUniqueID, StateHistory>;
 
 /// Records this frame's state for every `CPatterned` and drops objects that are gone.
-pub(super) fn observe_all(
-  ctx: &Ctx,
-  objects: &BTreeMap<TUniqueID, GameInstance>,
-  map: &mut HistoryMap,
-) {
+pub fn observe_all(ctx: &Ctx, objects: &BTreeMap<TUniqueID, GameInstance>, map: &mut HistoryMap) {
   map.retain(|uid, _| objects.contains_key(uid));
   for (uid, entity) in objects {
     if entity.extends_class(ctx, "CPatterned") {

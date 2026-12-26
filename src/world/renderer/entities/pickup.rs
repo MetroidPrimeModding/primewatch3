@@ -11,7 +11,7 @@ impl WorldRenderer {
   /// The physics-actor drawing plus two label lines —
   /// `"<item> <amount>/<capacity>"` above and `"<curTime>/<lifeTime>"` below the
   /// projected point.
-  pub(super) fn draw_pickup(&mut self, ctx: &Ctx, entity: &GameInstance, is_highlighted: bool) {
+  pub fn draw_pickup(&mut self, ctx: &Ctx, entity: &GameInstance, is_highlighted: bool) {
     self.draw_physics_actor(ctx, entity, is_highlighted);
 
     let Some(screen) = self.screenspace_pos_for_physics_actor(ctx, entity) else {

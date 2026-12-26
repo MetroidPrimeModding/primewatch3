@@ -4,7 +4,7 @@ use glam::{Mat4, Quat, Vec2, Vec3, Vec4};
 
 use super::types::{CameraMode, GameCamera, OrbitPlayerCameraOrigin};
 
-pub(crate) fn orbit_z_nudge(origin: OrbitPlayerCameraOrigin, morphed: bool) -> f32 {
+pub fn orbit_z_nudge(origin: OrbitPlayerCameraOrigin, morphed: bool) -> f32 {
   match origin {
     OrbitPlayerCameraOrigin::Top => {
       if morphed {
@@ -39,13 +39,13 @@ pub fn quat_from_euler(euler: Vec3) -> Quat {
 
 /// Uses glam's DirectX-convention RH projection ([0, 1] clip depth) — the wgpu
 /// convention.
-pub(super) fn perspective(fov: f32, aspect: f32, z_near: f32, z_far: f32) -> Mat4 {
+pub fn perspective(fov: f32, aspect: f32, z_near: f32, z_far: f32) -> Mat4 {
   glam::camera::rh::proj::directx::perspective(fov, aspect.max(1e-3), z_near, z_far)
 }
 
 /// Builds a standard RH Y-up/-Z-forward view matrix from a live `CGameCamera`
 /// transform.
-pub(super) fn game_cam_view(transform: Mat4) -> Mat4 {
+pub fn game_cam_view(transform: Mat4) -> Mat4 {
   let eye = transform.w_axis.truncate();
   let forward = transform.y_axis.truncate();
   let up = transform.z_axis.truncate();
@@ -53,7 +53,7 @@ pub(super) fn game_cam_view(transform: Mat4) -> Mat4 {
 }
 
 #[derive(Clone, Copy, Debug)]
-pub(crate) struct CameraParams {
+pub struct CameraParams {
   pub camera_mode: CameraMode,
   pub orbit: OrbitPlayerCameraOrigin,
   pub fov: f32,
@@ -70,14 +70,14 @@ pub(crate) struct CameraParams {
   pub game_cam: GameCamera,
 }
 
-pub(crate) struct CameraResult {
+pub struct CameraResult {
   pub projection: Mat4,
   pub view: Mat4,
   pub eye: Vec3,
   pub manual_camera_pos: Vec3,
 }
 
-pub(crate) fn compute_camera(p: &CameraParams) -> CameraResult {
+pub fn compute_camera(p: &CameraParams) -> CameraResult {
   let mut manual_camera_pos = p.manual_camera_pos;
   let (projection, view) = match p.camera_mode {
     CameraMode::FollowPlayer => {
@@ -125,7 +125,7 @@ pub(crate) fn compute_camera(p: &CameraParams) -> CameraResult {
 
 /// A view `t` of the way from `a` to `b`. Heading and pitch are interpolated separately rather
 /// than slerping the orientations, which would roll the horizon part way through.
-pub(crate) fn blend(a: CameraResult, b: CameraResult, t: f32) -> CameraResult {
+pub fn blend(a: CameraResult, b: CameraResult, t: f32) -> CameraResult {
   let parts = |view: Mat4| {
     let world = view.inverse();
     let forward = -world.z_axis.truncate().normalize_or_zero();
@@ -158,7 +158,7 @@ pub(crate) fn blend(a: CameraResult, b: CameraResult, t: f32) -> CameraResult {
 /// is a no-op: that mode's eye comes from the game itself, not from these
 /// fields.
 #[allow(clippy::too_many_arguments)]
-pub(crate) fn preserve_eye_on_mode_switch(
+pub fn preserve_eye_on_mode_switch(
   prev: CameraMode,
   new: CameraMode,
   orbit: OrbitPlayerCameraOrigin,
@@ -200,7 +200,7 @@ pub(crate) fn preserve_eye_on_mode_switch(
 /// is the raw NDC depth and is unused).
 ///
 /// Returns `None` when the point is on or behind the camera plane (`clip.w <= 0`).
-pub(crate) fn project(pos: Vec3, view: Mat4, projection: Mat4, viewport: [f32; 4]) -> Option<Vec3> {
+pub fn project(pos: Vec3, view: Mat4, projection: Mat4, viewport: [f32; 4]) -> Option<Vec3> {
   let clip = projection * view * pos.extend(1.0);
   if clip.w <= 0.0 {
     return None;
@@ -223,7 +223,7 @@ pub(crate) fn project(pos: Vec3, view: Mat4, projection: Mat4, viewport: [f32; 4
 /// Unprojects the near (NDC z = 0) and far (NDC z = 1) points through
 /// `(projection * view)⁻¹` — the [0, 1] clip-depth convention of the renderer's
 /// DirectX-style RH projection. Returns `None` on a degenerate viewport / matrix.
-pub(crate) fn unproject_ray(
+pub fn unproject_ray(
   screen_px: Vec2,
   view: Mat4,
   projection: Mat4,

@@ -7,22 +7,22 @@ use egui::{Pos2, Rect, Vec2};
 
 use crate::mem::ai_fsm::FsmGraph;
 
-pub(super) const MARGIN: f32 = 30.0;
+pub const MARGIN: f32 = 30.0;
 /// Room above the first row for the "Reset layout" button.
-pub(super) const TOP_INSET: f32 = 28.0;
+pub const TOP_INSET: f32 = 28.0;
 const COL_GAP: f32 = 110.0;
 const ROW_GAP: f32 = 38.0;
 
 /// All transitions from one state to another, collapsed into a single arrow.
 #[derive(Debug, PartialEq)]
-pub(super) struct Edge {
+pub struct Edge {
   pub from: usize,
   pub to: usize,
   /// Indices into `graph.states[from].chains`.
   pub chains: Vec<usize>,
 }
 
-pub(super) fn edges(graph: &FsmGraph) -> Vec<Edge> {
+pub fn edges(graph: &FsmGraph) -> Vec<Edge> {
   let mut out: Vec<Edge> = Vec::new();
   for (from, state) in graph.states.iter().enumerate() {
     for (ci, chain) in state.chains.iter().enumerate() {
@@ -51,7 +51,7 @@ const MAX_COLUMN_ROWS: usize = 10;
 /// is distance from the nearest root; rows follow the average row of a state's
 /// predecessors to keep arrows short. A column taller than `MAX_COLUMN_ROWS`
 /// wraps into extra columns.
-pub(super) fn grid_layout(graph: &FsmGraph) -> Vec<(usize, usize)> {
+pub fn grid_layout(graph: &FsmGraph) -> Vec<(usize, usize)> {
   let n = graph.states.len();
   let mut succ: Vec<Vec<usize>> = vec![Vec::new(); n];
   let mut pred: Vec<Vec<usize>> = vec![Vec::new(); n];
@@ -134,7 +134,7 @@ pub(super) fn grid_layout(graph: &FsmGraph) -> Vec<(usize, usize)> {
 
 /// Top-left position per node for the layered grid: columns from `grid_layout`,
 /// spaced by the widest node in each.
-pub(super) fn grid_positions(graph: &FsmGraph, sizes: &[Vec2]) -> Vec<Pos2> {
+pub fn grid_positions(graph: &FsmGraph, sizes: &[Vec2]) -> Vec<Pos2> {
   let grid = grid_layout(graph);
   let cols = grid.iter().map(|c| c.0).max().map_or(0, |m| m + 1);
   let mut col_w = vec![0.0f32; cols];
@@ -166,7 +166,7 @@ const OVERLAP_GAP: Vec2 = Vec2::new(18.0, 12.0);
 /// always terminates after [`FORCE_ITERATIONS`] steps. Returns top-left positions
 /// with no overlapping nodes, shifted so the top-left of the drawing is at the
 /// margin.
-pub(super) fn force_layout(graph: &FsmGraph, sizes: &[Vec2], start: &[Pos2]) -> Vec<Pos2> {
+pub fn force_layout(graph: &FsmGraph, sizes: &[Vec2], start: &[Pos2]) -> Vec<Pos2> {
   let n = graph.states.len();
   if n < 2 {
     return start.to_vec();

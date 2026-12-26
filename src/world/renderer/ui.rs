@@ -286,7 +286,7 @@ impl WorldRenderer {
   }
 }
 
-pub(crate) fn render_view_menu_items(ui: &mut egui::Ui, settings: &mut WorldSettings) {
+pub fn render_view_menu_items(ui: &mut egui::Ui, settings: &mut WorldSettings) {
   let WorldSettings {
     culling,
     player_clip,
@@ -398,7 +398,7 @@ pub(crate) fn render_view_menu_items(ui: &mut egui::Ui, settings: &mut WorldSett
   });
 }
 
-pub(crate) fn render_world_object_menu_items(
+pub fn render_world_object_menu_items(
   ui: &mut egui::Ui,
   triggers: &mut TriggerRenderConfig,
   actors: &mut ActorRenderConfig,
@@ -467,7 +467,7 @@ fn angle_slider_deg(
   }
 }
 
-pub(crate) fn render_camera_controls_ui(
+pub fn render_camera_controls_ui(
   ui: &mut egui::Ui,
   cam_line_length: &mut f32,
   manual_camera_pos: &mut glam::Vec3,

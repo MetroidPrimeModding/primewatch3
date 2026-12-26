@@ -21,7 +21,7 @@ impl WorldRenderer {
   /// overlay.
   ///
   /// [bv]: crate::world::collision_mesh::CollisionMesh::build_vertices
-  pub(super) fn draw_platform_collision(
+  pub fn draw_platform_collision(
     &mut self,
     ctx: &Ctx,
     entity: &GameInstance,

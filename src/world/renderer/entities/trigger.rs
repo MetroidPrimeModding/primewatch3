@@ -10,7 +10,7 @@ use super::read_vec3_at;
 
 /// Trigger render flags from the menu config; `detect_projectiles`
 /// fans out to all seven projectile bits.
-pub(crate) fn trigger_render_flags(c: &super::super::types::TriggerRenderConfig) -> u32 {
+pub fn trigger_render_flags(c: &super::super::types::TriggerRenderConfig) -> u32 {
   let mut f = 0u32;
   if c.detect_player {
     f |= 0x1;
@@ -53,7 +53,7 @@ pub(crate) fn trigger_render_flags(c: &super::super::types::TriggerRenderConfig)
 
 /// Trigger colour ladder: default white, water tint, highlight red —
 /// highlight always wins.
-pub(crate) fn trigger_color(is_water: bool, is_highlighted: bool) -> Vec4 {
+pub fn trigger_color(is_water: bool, is_highlighted: bool) -> Vec4 {
   let mut color = Vec4::new(1.0, 1.0, 1.0, 0.5);
   if is_water {
     color = Vec4::new(0.5, 0.5, 1.0, 0.5);
@@ -65,7 +65,7 @@ pub(crate) fn trigger_color(is_water: bool, is_highlighted: bool) -> Vec4 {
 }
 
 impl WorldRenderer {
-  pub(super) fn draw_trigger(&mut self, ctx: &Ctx, entity: &GameInstance, is_highlighted: bool) {
+  pub fn draw_trigger(&mut self, ctx: &Ctx, entity: &GameInstance, is_highlighted: bool) {
     let Some(min) = read_vec3_at(ctx, entity, &["bounds", "min"]) else {
       return;
     };

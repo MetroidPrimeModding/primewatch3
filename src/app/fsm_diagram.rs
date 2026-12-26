@@ -12,7 +12,7 @@ use super::fsm_layout::{Edge, MARGIN, edges, force_layout, grid_positions};
 use super::state_history::HISTORY_LEN;
 
 /// Highlight for the previous state, then the one before it.
-pub(super) const RECENT_COLORS: [Color32; HISTORY_LEN] = [
+pub const RECENT_COLORS: [Color32; HISTORY_LEN] = [
   Color32::from_rgb(255, 214, 10),
   Color32::from_rgb(176, 150, 40),
 ];
@@ -100,7 +100,7 @@ fn arrow_head(painter: &egui::Painter, curve: [Pos2; 4], stroke: Stroke) {
 
 /// `recent` lists the previous states, most recent first. A status line under the canvas names the
 /// hovered edge's (or node's) transitions.
-pub(super) fn show_diagram(
+pub fn show_diagram(
   ui: &mut egui::Ui,
   graph: &FsmGraph,
   show_labels: bool,

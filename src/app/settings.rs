@@ -11,7 +11,7 @@ use crate::world::renderer::WorldSettings;
 /// fields) still loads with the rest of its settings intact.
 #[derive(Serialize, Deserialize)]
 #[serde(default)]
-pub(crate) struct Settings {
+pub struct Settings {
   world: WorldSettings,
   frame_limit: FrameLimit,
   show_raw_data_view: bool,
@@ -40,7 +40,7 @@ impl Default for Settings {
 }
 
 impl App {
-  pub(super) fn settings(&self, window: &AppWindow) -> Settings {
+  pub fn settings(&self, window: &AppWindow) -> Settings {
     Settings {
       world: window.world.user_settings(),
       frame_limit: window.frame_limit,
@@ -54,7 +54,7 @@ impl App {
     }
   }
 
-  pub(super) fn apply_settings(&mut self, window: &mut AppWindow, s: &Settings) {
+  pub fn apply_settings(&mut self, window: &mut AppWindow, s: &Settings) {
     window.world.apply_settings(&s.world);
     if s.frame_limit != window.frame_limit {
       window.set_frame_limit(s.frame_limit);
@@ -68,7 +68,7 @@ impl App {
     self.session.scripts.show_window = s.show_scripting;
   }
 
-  pub(super) fn save_ui_state(&self) {
+  pub fn save_ui_state(&self) {
     if let Some(window) = self.window.as_ref() {
       crate::ui_state::save(&window.egui_ctx, &window.window, &self.settings(window));
     }

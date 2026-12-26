@@ -6,7 +6,7 @@ use super::session::{Session, load_defs};
 use crate::mem::live_reader::LiveReader;
 
 /// Deferred menu action — see [`Session::apply`].
-pub(super) enum MenuAction {
+pub enum MenuAction {
   RefreshPids,
   Attach(u32),
   Detach,
@@ -22,7 +22,7 @@ pub(super) enum MenuAction {
 }
 
 impl Session {
-  pub(super) fn apply(&mut self, action: MenuAction) {
+  pub fn apply(&mut self, action: MenuAction) {
     match action {
       MenuAction::RefreshPids => {
         self.refresh_pids();

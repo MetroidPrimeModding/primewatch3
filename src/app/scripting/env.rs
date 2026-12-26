@@ -33,7 +33,7 @@ thread_local! {
 
 /// Push a window built by a script onto the current frame's sink. Called by the
 /// `show` function registered in [`super::engine`].
-pub(super) fn submit_window(w: CustomInspectorWindow) {
+pub fn submit_window(w: CustomInspectorWindow) {
   SINK.with(|s| s.borrow_mut().push(w));
 }
 
@@ -42,12 +42,12 @@ pub(super) fn submit_window(w: CustomInspectorWindow) {
 ///
 /// The lifetime `'a` ties the guard to the borrows it publishes; nothing hands
 /// out a `ScriptFrame` that outlives them.
-pub(super) struct ScriptFrame<'a> {
+pub struct ScriptFrame<'a> {
   _marker: PhantomData<&'a ()>,
 }
 
 impl<'a> ScriptFrame<'a> {
-  pub(super) fn enter<'c>(ctx: &'a Ctx<'c>, objects: &'a BTreeMap<TUniqueID, GameInstance>) -> Self
+  pub fn enter<'c>(ctx: &'a Ctx<'c>, objects: &'a BTreeMap<TUniqueID, GameInstance>) -> Self
   where
     'c: 'a,
   {
@@ -64,7 +64,7 @@ impl<'a> ScriptFrame<'a> {
     }
   }
 
-  pub(super) fn take_windows(&self) -> Vec<CustomInspectorWindow> {
+  pub fn take_windows(&self) -> Vec<CustomInspectorWindow> {
     SINK.with(|s| std::mem::take(&mut *s.borrow_mut()))
   }
 }
@@ -85,7 +85,7 @@ fn no_env() -> Box<EvalAltResult> {
 
 /// Run `f` against the live `Ctx` + object map published by the enclosing
 /// [`ScriptFrame`]. Errors (as a script runtime error) if called outside one.
-pub(super) fn with_env<R>(
+pub fn with_env<R>(
   f: impl FnOnce(&Ctx, &BTreeMap<TUniqueID, GameInstance>) -> R,
 ) -> Result<R, Box<EvalAltResult>> {
   ENV.with(|e| {

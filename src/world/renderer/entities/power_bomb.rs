@@ -9,12 +9,7 @@ use super::super::WorldRenderer;
 
 impl WorldRenderer {
   /// No highlight branch. `CPowerBomb : CWeapon`.
-  pub(super) fn draw_power_bomb(
-    &mut self,
-    ctx: &Ctx,
-    entity: &GameInstance,
-    _is_highlighted: bool,
-  ) {
+  pub fn draw_power_bomb(&mut self, ctx: &Ctx, entity: &GameInstance, _is_highlighted: bool) {
     let Some(cur_time) = entity
       .get_member(ctx, "curTime")
       .and_then(|m| m.read_f32(ctx))

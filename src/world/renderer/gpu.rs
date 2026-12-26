@@ -15,13 +15,13 @@ use super::camera::orbit_z_nudge;
 use super::types::OrbitPlayerCameraOrigin;
 use super::{ObbGpuHull, WorldRenderer};
 
-pub(super) fn clamp_size(size: (u32, u32)) -> (u32, u32) {
+pub fn clamp_size(size: (u32, u32)) -> (u32, u32) {
   (size.0.max(1), size.1.max(1))
 }
 
 /// Build the offscreen colour + depth targets. Uses the shared
 /// `gl::WORLD_*_FORMAT` consts.
-pub(super) fn create_targets(
+pub fn create_targets(
   device: &wgpu::Device,
   size: (u32, u32),
 ) -> (wgpu::TextureView, wgpu::TextureView) {
@@ -90,7 +90,7 @@ fn evict_unlisted(
 
 impl WorldRenderer {
   /// Sync `mesh_by_mrea` with the areas currently in the world.
-  pub(super) fn update_areas(&mut self, ctx: &Ctx) {
+  pub fn update_areas(&mut self, ctx: &Ctx) {
     let mut listed = Vec::new();
     for area in get_areas(ctx) {
       let Some(mrea) = area.get_member(ctx, "mrea").and_then(|m| m.read_u32(ctx)) else {

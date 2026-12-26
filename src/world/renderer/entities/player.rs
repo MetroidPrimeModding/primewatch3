@@ -10,7 +10,7 @@ use super::super::types::{PlayerGhost, VelocityDisplay};
 /// Speed-indicator colour ladder: red when the angle between
 /// facing and movement exceeds 90° (or is NaN), otherwise a green ramp that
 /// flips to cyan past 95%.
-pub(crate) fn player_speed_color(angle: f32) -> Vec4 {
+pub fn player_speed_color(angle: f32) -> Vec4 {
   let half_pi = std::f32::consts::FRAC_PI_2;
   if angle.abs() > half_pi || angle.is_nan() {
     return Vec4::new(1.0, 0.0, 0.0, 1.0);
@@ -62,7 +62,7 @@ impl WorldRenderer {
   /// The collision shape goes to the opaque or
   /// translucent buffer by `color.a`; the speed indicator is always on the
   /// opaque `render_buff`.
-  pub(in super::super) fn draw_player(&mut self, ghost: &PlayerGhost, color: Vec4) {
+  pub fn draw_player(&mut self, ghost: &PlayerGhost, color: Vec4) {
     let translucent = color.w < 0.99;
 
     if ghost.is_morphed {

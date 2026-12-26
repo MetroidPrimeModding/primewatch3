@@ -17,7 +17,7 @@ const REC_COLOR: egui::Color32 = egui::Color32::from_rgb(0xE0, 0x40, 0x40);
 const SPEEDS: [f32; 5] = [0.25, 0.5, 1.0, 2.0, 4.0];
 
 #[derive(Debug, PartialEq, Eq)]
-pub(super) enum Update {
+pub enum Update {
   Unchanged,
   Advanced,
   Jumped,
@@ -25,7 +25,7 @@ pub(super) enum Update {
   Opened,
 }
 
-pub(super) struct Playback {
+pub struct Playback {
   path: PathBuf,
   reader: Reader<File>,
   /// The frame asked for; `shown` catches up in [`Self::load`].
@@ -47,13 +47,13 @@ struct Growing {
 }
 
 /// Whether `path` holds a memstream of any version, as opposed to a raw dump.
-pub(super) fn is_recording(path: &Path) -> bool {
+pub fn is_recording(path: &Path) -> bool {
   let mut magic = [0u8; 5];
   File::open(path).is_ok_and(|mut f| f.read_exact(&mut magic).is_ok()) && &magic == b"MSTRM"
 }
 
 impl Playback {
-  pub(super) fn open(path: &Path) -> io::Result<Self> {
+  pub fn open(path: &Path) -> io::Result<Self> {
     let reader = Reader::open(File::open(path)?)?;
     if reader.frame_count() == 0 {
       return Err(io::Error::other("recording has no frames"));
@@ -62,7 +62,7 @@ impl Playback {
   }
 
   /// Opens a recording in progress of `recorded` frames, positioned on the newest.
-  pub(super) fn follow(path: &Path, recorded: u64) -> io::Result<Self> {
+  pub fn follow(path: &Path, recorded: u64) -> io::Result<Self> {
     let reader = Reader::open_unfinished(File::open(path)?)?;
     let mut this = Self::new(path, reader)?;
     this.growing = Some(Growing {
@@ -92,27 +92,27 @@ impl Playback {
     })
   }
 
-  pub(super) fn path(&self) -> &Path {
+  pub fn path(&self) -> &Path {
     &self.path
   }
 
-  pub(super) fn position(&self) -> u64 {
+  pub fn position(&self) -> u64 {
     self.position
   }
 
-  pub(super) fn name(&self) -> std::borrow::Cow<'_, str> {
+  pub fn name(&self) -> std::borrow::Cow<'_, str> {
     let name = self.path.file_name().unwrap_or(self.path.as_os_str());
     name.to_string_lossy()
   }
 
   /// Whether the recording is still being written.
-  pub(super) fn is_growing(&self) -> bool {
+  pub fn is_growing(&self) -> bool {
     self.growing.is_some()
   }
 
   /// Takes in the progress of a recording being followed. True if the caller should cut the
   /// recording to make the requested frame readable.
-  pub(super) fn follow_to(&mut self, recorded: u64) -> io::Result<bool> {
+  pub fn follow_to(&mut self, recorded: u64) -> io::Result<bool> {
     let Some(growing) = &mut self.growing else {
       return Ok(false);
     };
@@ -126,7 +126,7 @@ impl Playback {
   }
 
   /// The recording being followed has ended.
-  pub(super) fn finish_following(&mut self) -> io::Result<()> {
+  pub fn finish_following(&mut self) -> io::Result<()> {
     if self.growing.take().is_some() {
       self.reader.refresh()?;
       self.position = self.position.min(self.last());
@@ -135,7 +135,7 @@ impl Playback {
   }
 
   /// Whether playing has run into the newest frame of a recording in progress.
-  pub(super) fn caught_up(&self) -> bool {
+  pub fn caught_up(&self) -> bool {
     self.playing && self.is_growing() && self.position == self.last()
   }
 
@@ -144,7 +144,7 @@ impl Playback {
     self.reader.frame_count().max(recorded).saturating_sub(1)
   }
 
-  pub(super) fn seek_to(&mut self, frame: u64) {
+  pub fn seek_to(&mut self, frame: u64) {
     self.position = frame.min(self.last());
   }
 
@@ -162,7 +162,7 @@ impl Playback {
   }
 
   /// Advances playback by `dt` seconds of wall time.
-  pub(super) fn tick(&mut self, dt: f32) {
+  pub fn tick(&mut self, dt: f32) {
     if !self.playing {
       return;
     }
@@ -176,7 +176,7 @@ impl Playback {
 
   /// Copies the requested frame into `mem` if it isn't there already. A frame that fails to
   /// decode pauses playback and isn't retried until another is asked for.
-  pub(super) fn load(&mut self, mem: &mut [u8]) -> io::Result<Update> {
+  pub fn load(&mut self, mem: &mut [u8]) -> io::Result<Update> {
     if self.shown == Some(self.position) || self.position >= self.reader.frame_count() {
       return Ok(Update::Unchanged);
     }
@@ -199,7 +199,7 @@ impl Playback {
   /// period step a frame. With `attached` there is a live view to return to; true means do so.
   /// `above` draws over the controls, given the position and newest frame, and returns a frame to
   /// seek to. `show_timeline` is toggled by a button, offered once the recording is finished.
-  pub(super) fn seek_bar(
+  pub fn seek_bar(
     &mut self,
     egui_ctx: &egui::Context,
     attached: bool,
@@ -315,7 +315,7 @@ fn bottom_bar(egui_ctx: &egui::Context, contents: impl FnOnce(&mut egui::Ui)) {
 
 /// The bar while recording the live view. Returns the frame to rewind to, if the user asked to
 /// leave the live view; space pauses on the newest frame and comma steps back from it.
-pub(super) fn live_bar(egui_ctx: &egui::Context, recorded: u64) -> Option<u64> {
+pub fn live_bar(egui_ctx: &egui::Context, recorded: u64) -> Option<u64> {
   let newest = recorded.checked_sub(1);
   let mut rewind = None;
   if let Some(newest) = newest

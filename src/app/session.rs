@@ -20,11 +20,11 @@ use crate::toast::Toasts;
 
 /// `.bs` files and per-revision layouts, relative to the working directory (shipped next
 /// to the binary in releases).
-pub(crate) const DEFS_DIR: &str = "prime_defs";
+pub const DEFS_DIR: &str = "prime_defs";
 
 /// Replaces `structs` with `DEFS_DIR` resolved for `version` (a fresh registry, so
 /// removed `.bs` entries don't linger), returning a status line.
-pub(crate) fn load_defs(structs: &mut GameStructs, version: GameVersion) -> Result<String, String> {
+pub fn load_defs(structs: &mut GameStructs, version: GameVersion) -> Result<String, String> {
   let mut fresh = GameStructs::new_empty();
   fresh.load_from_dir(DEFS_DIR, version)?;
   *structs = fresh;
@@ -36,39 +36,39 @@ pub(crate) fn load_defs(structs: &mut GameStructs, version: GameVersion) -> Resu
   ))
 }
 
-pub(super) struct Session {
+pub struct Session {
   /// MEM1 snapshot, refreshed each frame from `reader` or `playback`.
-  pub(super) mem: GameMemory,
+  pub mem: GameMemory,
   /// Only used to find Dolphin processes; `reader` does the reading.
   dolphin: DolphinMemoryAccess,
-  pub(super) pids: Vec<Pid>,
-  pub(super) reader: Option<LiveReader>,
+  pub pids: Vec<Pid>,
+  pub reader: Option<LiveReader>,
   /// With a `reader` too, the view is rewound from live into its recording.
-  pub(super) playback: Option<Playback>,
+  pub playback: Option<Playback>,
   /// Cleared on any explicit attach/detach/load-from-file so a manual detach
   /// doesn't trigger the auto-reconnect scan meant for a natural disconnect.
-  pub(super) awaiting_reconnect: bool,
+  pub awaiting_reconnect: bool,
   last_dolphin_poll: Instant,
 
-  pub(super) structs: GameStructs,
-  pub(super) defs_loaded: bool,
+  pub structs: GameStructs,
+  pub defs_loaded: bool,
   /// The outcome of the last definitions load.
-  pub(super) defs_status: String,
+  pub defs_status: String,
   /// The revision this frame was read as: `version_override`, else `detected_version`.
-  pub(super) version: GameVersion,
-  pub(super) detected_version: Option<GameVersion>,
-  pub(super) version_override: Option<GameVersion>,
+  pub version: GameVersion,
+  pub detected_version: Option<GameVersion>,
+  pub version_override: Option<GameVersion>,
 
   /// Live object list, walked off `g_stateManager` once per frame
-  pub(super) objects: BTreeMap<TUniqueID, GameInstance>,
-  pub(super) scripts: ScriptManager,
+  pub objects: BTreeMap<TUniqueID, GameInstance>,
+  pub scripts: ScriptManager,
   /// Windows built by this frame's script run.
-  pub(super) script_windows: Vec<CustomInspectorWindow>,
-  pub(super) toasts: Toasts,
+  pub script_windows: Vec<CustomInspectorWindow>,
+  pub toasts: Toasts,
 }
 
 impl Session {
-  pub(super) fn new() -> Self {
+  pub fn new() -> Self {
     let mut mem = GameMemory::new();
     let mut dolphin = DolphinMemoryAccess::new();
     let mut reader = None;
@@ -143,7 +143,7 @@ impl Session {
     }
   }
 
-  pub(super) fn report_recording(&mut self, result: std::io::Result<Saved>) {
+  pub fn report_recording(&mut self, result: std::io::Result<Saved>) {
     match result {
       Ok(Saved { frames: 0, .. }) => self
         .toasts
@@ -162,7 +162,7 @@ impl Session {
   }
 
   /// Detaches, reporting on any recording this cuts off.
-  pub(super) fn close_reader(&mut self) {
+  pub fn close_reader(&mut self) {
     if let Some(result) = self.reader.take().and_then(LiveReader::close) {
       self.report_recording(result);
     }
@@ -176,7 +176,7 @@ impl Session {
     }
   }
 
-  pub(super) fn refresh_pids(&mut self) {
+  pub fn refresh_pids(&mut self) {
     self.pids = self.dolphin.get_dolphin_pids();
   }
 
@@ -185,7 +185,7 @@ impl Session {
   /// Once per `DOLPHIN_POLL_INTERVAL`: notice a Dolphin process that exited on
   /// its own and, while awaiting reconnect, rescan for a single Dolphin
   /// instance to auto-attach to (same rule as the startup auto-attach).
-  pub(super) fn poll_dolphin_connection(&mut self) {
+  pub fn poll_dolphin_connection(&mut self) {
     if self.last_dolphin_poll.elapsed() < Self::DOLPHIN_POLL_INTERVAL {
       return;
     }
@@ -225,7 +225,7 @@ impl Session {
 
   /// Moves recording and playback on by `dt` seconds, and takes the latest live image unless
   /// the view is rewound.
-  pub(super) fn advance(&mut self, dt: f32) {
+  pub fn advance(&mut self, dt: f32) {
     if let Some(result) = self.reader.as_mut().and_then(LiveReader::poll_recording) {
       self.report_recording(result);
       self.finish_following();
@@ -259,7 +259,7 @@ impl Session {
   }
 
   /// Works out which revision the memory is from, reloading the definitions if it changed.
-  pub(super) fn update_version(&mut self) {
+  pub fn update_version(&mut self) {
     let detected = GameVersion::detect(&self.mem);
     if detected != self.detected_version {
       self.detected_version = detected;
@@ -294,12 +294,12 @@ impl Session {
     }
   }
 
-  pub(super) fn update_objects(&mut self) {
+  pub fn update_objects(&mut self) {
     self.objects = get_all_objects(&Ctx::new(&self.structs, &self.mem, self.version));
   }
 
   /// Runs every enabled `*.rhai` script against this frame's memory.
-  pub(super) fn run_scripts(&mut self) {
+  pub fn run_scripts(&mut self) {
     let ctx = Ctx::new(&self.structs, &self.mem, self.version);
     self.script_windows = self.scripts.run_frame(&ctx, &self.objects);
   }

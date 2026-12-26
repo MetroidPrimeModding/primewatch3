@@ -13,7 +13,7 @@ const SHOT_PATH_LENGTH: f32 = 60.0;
 
 impl WorldRenderer {
   /// Labels the hovered triangle's corners and places the trail's icons.
-  pub(super) fn queue_screen_overlays(&mut self) {
+  pub fn queue_screen_overlays(&mut self) {
     if let Some(verts) = self.hovered_tri.as_ref().map(|h| h.verts) {
       for (i, v) in verts.iter().enumerate() {
         if let Some(s) = self.screenspace_pos(*v) {
@@ -31,7 +31,7 @@ impl WorldRenderer {
   }
 
   /// The line overlays, drawn before the entities.
-  pub(super) fn draw_line_overlays(&mut self) {
+  pub fn draw_line_overlays(&mut self) {
     self.draw_camera_frustum();
     self.draw_morphball_failsafe();
     self.draw_reposition_attempts();
@@ -40,7 +40,7 @@ impl WorldRenderer {
   }
 
   /// The player and everywhere else it was, or might end up.
-  pub(super) fn draw_player_ghosts(&mut self) {
+  pub fn draw_player_ghosts(&mut self) {
     // The "safe" pose (`lastNonCollidingState`) is the primary player ghost;
     // the raw `transform` reads is only drawn alongside it once it's been
     // meaningfully different for a few frames

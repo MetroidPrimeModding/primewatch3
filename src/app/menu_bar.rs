@@ -14,16 +14,16 @@ use super::icons;
 use super::menu_action::MenuAction;
 use super::session::{DEFS_DIR, Session};
 
-pub(super) struct MenuBar<'a> {
-  pub(super) world: &'a mut WorldRenderer,
-  pub(super) session: &'a mut Session,
-  pub(super) panels: &'a mut Panels,
-  pub(super) results: &'a mut UiResults,
-  pub(super) fps: u32,
+pub struct MenuBar<'a> {
+  pub world: &'a mut WorldRenderer,
+  pub session: &'a mut Session,
+  pub panels: &'a mut Panels,
+  pub results: &'a mut UiResults,
+  pub fps: u32,
 }
 
 impl MenuBar<'_> {
-  pub(super) fn show(mut self, egui_ctx: &egui::Context) {
+  pub fn show(mut self, egui_ctx: &egui::Context) {
     // egui has no context-level `TopBottomPanel`, so the bar is a top-anchored `Area`.
     egui::Area::new(egui::Id::unique("menu_bar"))
       .fixed_pos(egui::pos2(0.0, 0.0))

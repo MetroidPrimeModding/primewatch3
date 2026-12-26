@@ -19,9 +19,9 @@ struct WatchedEditorId {
   type_name: String,
 }
 
-pub(super) struct ObjectsWindow {
-  pub(super) open: bool,
-  pub(super) show_active_only: bool,
+pub struct ObjectsWindow {
+  pub open: bool,
+  pub show_active_only: bool,
   /// Per-editor-ID watch windows.
   watched: Vec<WatchedEditorId>,
   /// The entity-table row under the pointer, if any.
@@ -45,7 +45,7 @@ impl Default for ObjectsWindow {
 
 impl ObjectsWindow {
   /// The entities to highlight in the world view: the hovered table row's and every watched one's.
-  pub(super) fn highlighted(&self) -> HashSet<u16> {
+  pub fn highlighted(&self) -> HashSet<u16> {
     self
       .hovered_uid
       .into_iter()
@@ -53,7 +53,7 @@ impl ObjectsWindow {
       .collect()
   }
 
-  pub(super) fn render(
+  pub fn render(
     &mut self,
     egui_ctx: &egui::Context,
     ctx: &Ctx,

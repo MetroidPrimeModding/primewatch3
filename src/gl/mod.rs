@@ -52,7 +52,7 @@ pub const WORLD_DEPTH_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Depth32
 
 /// Reinterpret a slice of plain-old-data as bytes for GPU upload. `u8` has
 /// alignment 1 so any `[T]` is validly viewable as `[u8]`. (No `bytemuck` dep.)
-pub(crate) fn as_bytes<T: Copy>(data: &[T]) -> &[u8] {
+pub fn as_bytes<T: Copy>(data: &[T]) -> &[u8] {
   // SAFETY: `T: Copy` POD, read-only view, size in bytes is exact.
   unsafe { std::slice::from_raw_parts(data.as_ptr().cast::<u8>(), std::mem::size_of_val(data)) }
 }

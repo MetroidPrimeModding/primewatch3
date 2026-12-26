@@ -34,7 +34,7 @@ use super::WorldRenderer;
 /// Walk a member chain (`entity["a"]["b"]…`), returning `None` on the first
 /// missing link — the "`None` -> skip the draw" convention for the per-class
 /// draw functions.
-pub(crate) fn walk_member(ctx: &Ctx, inst: &GameInstance, path: &[&str]) -> Option<GameInstance> {
+pub fn walk_member(ctx: &Ctx, inst: &GameInstance, path: &[&str]) -> Option<GameInstance> {
   let mut cur = inst.clone();
   for name in path {
     cur = cur.get_member(ctx, name)?;
@@ -49,7 +49,7 @@ fn read_vec3_at(ctx: &Ctx, inst: &GameInstance, path: &[&str]) -> Option<Vec3> {
 }
 
 /// A box whose diagonal is shorter than `0.1` counts as degenerate.
-pub(crate) fn is_degenerate_bbox(min: Vec3, max: Vec3) -> bool {
+pub fn is_degenerate_bbox(min: Vec3, max: Vec3) -> bool {
   (min - max).length().abs() < 0.1
 }
 
@@ -63,7 +63,7 @@ impl WorldRenderer {
   // into `&&`, but that changes the dispatch — a class match with its config
   // flag off must NOT fall through to a base-class branch.
   #[allow(clippy::collapsible_if)]
-  pub(super) fn render_entities(
+  pub fn render_entities(
     &mut self,
     ctx: &Ctx,
     objects: &BTreeMap<TUniqueID, GameInstance>,

@@ -319,4 +319,4 @@ pub struct IconOverlay {
   pub icon: MovementState,
 }
 
-pub(crate) const OVERLAY_LINE_HEIGHT: f32 = 14.0;
+pub const OVERLAY_LINE_HEIGHT: f32 = 14.0;

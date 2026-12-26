@@ -12,7 +12,7 @@ use super::super::WorldRenderer;
 /// each offset extended to a `w = 0` vec4 so the matrix translations only apply
 /// via `localToWorldXf` / `localXf` rotation-scale, and `worldOffset` added in
 /// world space.
-pub(crate) fn projectile_world_pos(
+pub fn projectile_world_pos(
   local_to_world: Mat4,
   local_xf: Mat4,
   proj_offset: Vec3,
@@ -26,14 +26,14 @@ pub(crate) fn projectile_world_pos(
 
 /// Projectile velocity transform: `localToWorldXf * localXf *
 /// vec4(velocity, 0)`.
-pub(crate) fn projectile_world_vel(local_to_world: Mat4, local_xf: Mat4, velocity: Vec3) -> Vec3 {
+pub fn projectile_world_vel(local_to_world: Mat4, local_xf: Mat4, velocity: Vec3) -> Vec3 {
   (local_to_world * local_xf * velocity.extend(0.0)).truncate()
 }
 
 impl WorldRenderer {
   /// The `CProjectileWeapon` at `entity["projectile"]` is inline
   /// (not a pointer).
-  pub(super) fn draw_projectile(&mut self, ctx: &Ctx, entity: &GameInstance, is_highlighted: bool) {
+  pub fn draw_projectile(&mut self, ctx: &Ctx, entity: &GameInstance, is_highlighted: bool) {
     let Some(active) = entity
       .get_member(ctx, "projectileActive")
       .and_then(|m| m.read_bool(ctx))

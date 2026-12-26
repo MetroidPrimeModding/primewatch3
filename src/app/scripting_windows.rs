@@ -8,7 +8,7 @@ use super::scripting::{
   AnchorAlign, CustomInspectorRow, CustomInspectorWindow, ScriptManager, WindowAnchor,
 };
 
-pub(super) fn render_scripting_window(
+pub fn render_scripting_window(
   egui_ctx: &egui::Context,
   scripts: &mut ScriptManager,
   menu_actions: &mut Vec<MenuAction>,
@@ -59,7 +59,7 @@ pub(super) fn render_scripting_window(
 }
 
 /// Draws the windows this frame's script run built.
-pub(super) fn render_script_windows(
+pub fn render_script_windows(
   egui_ctx: &egui::Context,
   ctx: &Ctx,
   inspector: &Inspector,

@@ -27,7 +27,7 @@ use super::scripting_windows::{render_script_windows, render_scripting_window};
 use super::session::Session;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default, serde::Serialize, serde::Deserialize)]
-pub(crate) enum FrameLimit {
+pub enum FrameLimit {
   Fps15,
   Fps30,
   #[default]
@@ -38,7 +38,7 @@ pub(crate) enum FrameLimit {
 }
 
 impl FrameLimit {
-  pub(super) const ALL: [FrameLimit; 6] = [
+  pub const ALL: [FrameLimit; 6] = [
     FrameLimit::Fps15,
     FrameLimit::Fps30,
     FrameLimit::Fps60,
@@ -47,7 +47,7 @@ impl FrameLimit {
     FrameLimit::Unlimited,
   ];
 
-  pub(super) fn label(self) -> &'static str {
+  pub fn label(self) -> &'static str {
     match self {
       FrameLimit::Fps15 => "15 fps",
       FrameLimit::Fps30 => "30 fps",
@@ -78,27 +78,27 @@ impl FrameLimit {
 }
 
 /// What one frame's egui passes hand back to [`AppWindow::render`].
-pub(super) struct UiResults {
-  pub(super) menu_actions: Vec<MenuAction>,
-  pub(super) frame_limit: FrameLimit,
+pub struct UiResults {
+  pub menu_actions: Vec<MenuAction>,
+  pub frame_limit: FrameLimit,
   world_view_size_pts: Option<egui::Vec2>,
   world_view_input: Option<WorldViewInput>,
 }
 
 /// wgpu + egui render state. Created in `resumed`, dropped when the app exits.
-pub(super) struct AppWindow {
-  pub(super) window: Arc<Window>,
+pub struct AppWindow {
+  pub window: Arc<Window>,
   surface: wgpu::Surface<'static>,
   device: wgpu::Device,
   queue: wgpu::Queue,
   config: wgpu::SurfaceConfiguration,
   present_modes: Vec<wgpu::PresentMode>,
-  pub(super) frame_limit: FrameLimit,
+  pub frame_limit: FrameLimit,
   next_frame: Instant,
-  pub(super) egui_ctx: egui::Context,
-  pub(super) egui_state: egui_winit::State,
+  pub egui_ctx: egui::Context,
+  pub egui_state: egui_winit::State,
   egui_renderer: egui_wgpu::Renderer,
-  pub(super) world: crate::world::renderer::WorldRenderer,
+  pub world: crate::world::renderer::WorldRenderer,
   /// egui user-texture id for `world`'s colour target. `None` until the first
   /// `register_native_texture`; reused via `update_egui_texture_from_wgpu_texture`
   /// thereafter (that call rebuilds the bind group, so it survives target resize).
@@ -106,14 +106,14 @@ pub(super) struct AppWindow {
   /// Last frame's "World" panel size in physical pixels — fed to
   /// `WorldRenderer::update` this frame (documented one-frame lag). Seeded with
   /// the initial target size.
-  pub(super) world_view_px: (u32, u32),
+  pub world_view_px: (u32, u32),
   /// Last frame's drag/scroll over the "World" image — fed to [`super::input::InputState::plan`]
   /// this frame (same one-frame lag as `world_view_px`).
-  pub(super) world_view_input: WorldViewInput,
+  pub world_view_input: WorldViewInput,
   /// Last time the UI state was flushed to disk (see [`crate::ui_state`]).
   /// Re-saved at most once per [`ui_state::AUTOSAVE_INTERVAL`] from
   /// `App::redraw`, plus a final save in `App::exiting`.
-  pub(super) last_ui_save: Instant,
+  pub last_ui_save: Instant,
   /// FPS counter shown at the end of the toolbar. `fps_window_start` /
   /// `fps_window_frames` accumulate over the current one-second window;
   /// `fps_display` is the last computed value (rounded to whole fps).
@@ -123,7 +123,7 @@ pub(super) struct AppWindow {
 }
 
 impl AppWindow {
-  pub(super) fn new(event_loop: &ActiveEventLoop) -> Result<Self, Box<dyn Error>> {
+  pub fn new(event_loop: &ActiveEventLoop) -> Result<Self, Box<dyn Error>> {
     // Recreate the window at its last saved size/position (if any) *before*
     // `App::resumed` reinstalls the egui layout via `ui_state::load` — egui's window/area
     // positions are only meaningful relative to the viewport they were saved
@@ -211,7 +211,7 @@ impl AppWindow {
     })
   }
 
-  pub(super) fn set_frame_limit(&mut self, limit: FrameLimit) {
+  pub fn set_frame_limit(&mut self, limit: FrameLimit) {
     self.frame_limit = limit;
     self.config.present_mode = pick_present_mode(&self.present_modes, limit);
     self.surface.configure(&self.device, &self.config);
@@ -219,7 +219,7 @@ impl AppWindow {
 
   /// Schedules the next redraw: immediately when uncapped, otherwise once the
   /// frame interval has elapsed.
-  pub(super) fn schedule_redraw(&self, event_loop: &ActiveEventLoop) {
+  pub fn schedule_redraw(&self, event_loop: &ActiveEventLoop) {
     match self.frame_limit.interval() {
       Some(_) if Instant::now() < self.next_frame => {
         event_loop.set_control_flow(ControlFlow::WaitUntil(self.next_frame));
@@ -232,7 +232,7 @@ impl AppWindow {
   }
 
   /// Reconfigure the swapchain on window resize
-  pub(super) fn resize(&mut self, size: PhysicalSize<u32>) {
+  pub fn resize(&mut self, size: PhysicalSize<u32>) {
     if size.width > 0 && size.height > 0 {
       self.config.width = size.width;
       self.config.height = size.height;
@@ -243,7 +243,7 @@ impl AppWindow {
 
   /// Brings the world view and timeline into line with what is being played back, and loads its
   /// current frame into memory.
-  pub(super) fn show_playback(&mut self, session: &mut Session) {
+  pub fn show_playback(&mut self, session: &mut Session) {
     // A recording in progress has no timeline yet.
     let finished = session.playback.as_ref().filter(|pb| !pb.is_growing());
     self
@@ -275,7 +275,7 @@ impl AppWindow {
 
   /// One frame: build the egui UI, render the 3D world, clear to black, paint
   /// egui.
-  pub(super) fn render(&mut self, session: &mut Session, panels: &mut Panels) {
+  pub fn render(&mut self, session: &mut Session, panels: &mut Panels) {
     let frame_start = Instant::now();
     if let Some(interval) = self.frame_limit.interval() {
       // Anchor to the previous deadline to avoid drift, but don't try to catch up after a stall.
