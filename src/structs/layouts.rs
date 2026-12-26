@@ -380,7 +380,7 @@ impl GameVersion {
 #[cfg(test)]
 mod tests {
   use super::*;
-  use crate::structs::prime_structs::GameStructs;
+  use crate::structs::prime_structs::{GameStructs, parse_schema};
   use std::sync::OnceLock;
 
   fn defs_dir() -> &'static Path {
@@ -501,7 +501,6 @@ mod tests {
   fn bs_unresolved_fields_per_revision() {
     use bstruct::bstruct_ast::ASTRootStatement;
 
-    let statements = bstruct::parse_directory(defs_dir().to_str().unwrap()).unwrap();
     let mut failed = Vec::new();
     for version in GameVersion::ALL {
       if version.layout_version(defs_dir()) != version {
@@ -509,6 +508,7 @@ mod tests {
         continue;
       }
       let db = LayoutDb::load(defs_dir(), version).unwrap();
+      let statements = parse_schema(defs_dir(), version.game()).unwrap();
       let mut unresolved = Vec::new();
       for statement in &statements {
         let ASTRootStatement::Struct(s) = statement else {

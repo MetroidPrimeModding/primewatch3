@@ -1,4 +1,6 @@
-// Layouts verified against ../prime-decomp (include/rstl/*.hpp).
+// Layouts verified against ../prime-decomp and ../echoes-decomp, which share
+// extern/rstl/include/rstl/*.hpp. `rc_ptr` differs between the games, so it's in each
+// game's own rc_ptr.bs.
 //
 // `rstl::vector` in the game is 4 words: an empty `x0_allocator`, then
 // `x4_count`, `x8_capacity`, `xc_items`. `rstl::vector` here points its member
@@ -43,17 +45,8 @@ struct rstl::optional_object<T> {
     u8 valid
 }
 
-struct rstl::rc_ptr<T> {
-    *rstl::CRefData<T> ref
-}
-
 struct rstl::single_ptr<T> {
     *T value 0x0
-}
-
-struct rstl::CRefData<T> {
-  *T value
-  u32 refCount
 }
 
 // decomp `rstl::red_black_tree`: `x4_count`, then an `x8_header` of

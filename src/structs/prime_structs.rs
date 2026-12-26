@@ -1,8 +1,9 @@
 use crate::ctx::Ctx;
-use crate::mem::game_version::GameVersion;
+use crate::mem::game_version::{Game, GameVersion};
 use crate::mem::symbols::SymbolTable;
 use crate::structs::layouts::LayoutDb;
 use bimap::BiBTreeMap;
+use bstruct::bstruct_ast::ASTRootStatement;
 use bstruct::bstruct_link::{BEnum, BStruct, BStructMember, LinkError};
 use bstruct::{CompileError, link, parse_directory};
 use std::collections::BTreeMap;
@@ -41,6 +42,21 @@ fn describe_compile_error(err: CompileError) -> String {
   }
 }
 
+/// The `.bs` statements for `game`: `defs_dir/common/` plus the game's own directory.
+pub fn parse_schema(defs_dir: &Path, game: Game) -> Result<Vec<ASTRootStatement>, String> {
+  let mut statements = Vec::new();
+  for dir in ["common", game.schema_dir()] {
+    let path = defs_dir.join(dir);
+    // `parse_directory` skips what it can't open, so a missing directory would look empty.
+    if !path.is_dir() {
+      return Err(format!("{}: no such directory", path.display()));
+    }
+    let path = path.to_str().ok_or("definitions path isn't UTF-8")?;
+    statements.extend(parse_directory(path).map_err(describe_compile_error)?);
+  }
+  Ok(statements)
+}
+
 impl GameStructs {
   pub fn new_empty() -> Self {
     Self {
@@ -64,13 +80,13 @@ impl GameStructs {
       .insert(enum_.name.clone(), Rc::new(enum_.clone()));
   }
 
-  /// Loads every `.bs` file under `dir`, resolving `= field` members against the layouts in
+  /// Loads the `.bs` files for `version`'s game (see [`parse_schema`]), resolving `= field` members against the layouts in
   /// `dir/layouts/` for `version` ([`GameVersion::layout_version`]), plus `version`'s
   /// symbols from `dir/symbols/`.
   pub fn load_from_dir(&mut self, dir: &str, version: GameVersion) -> Result<(), String> {
     let layout_version = version.layout_version(Path::new(dir));
     let layouts = LayoutDb::load(Path::new(dir), layout_version)?;
-    let statements = parse_directory(dir).map_err(describe_compile_error)?;
+    let statements = parse_schema(Path::new(dir), version.game())?;
     let compile_result = link(&statements, Some(&layouts)).map_err(describe_compile_error)?;
     self.symbols = SymbolTable::load(Path::new(dir), version)?.map(Rc::new);
     self.version = version;

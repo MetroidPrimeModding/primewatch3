@@ -134,7 +134,7 @@ mod tests {
       ],
     ));
     // In-memory CQuaternion is w-first ({ f32 w; CVector3f v; }) — see
-    // prime_defs/prime1/math/CQuaternion.bs.
+    // prime_defs/common/math/CQuaternion.bs.
     s.insert_struct(&game_struct(
       "CQuaternion",
       &[

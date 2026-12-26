@@ -23,6 +23,15 @@ impl Game {
     }
   }
 
+  /// The `prime_defs/` directory with the structs only this game has. Each game's structs
+  /// reuse the same names, so only one of these can be linked at a time.
+  pub fn schema_dir(self) -> &'static str {
+    match self {
+      Game::Prime1 => "prime1",
+      Game::Echoes => "prime2",
+    }
+  }
+
   /// The revision whose layouts stand in for this game's revisions that have none.
   pub fn default_version(self) -> GameVersion {
     match self {
