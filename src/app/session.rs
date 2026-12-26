@@ -54,6 +54,8 @@ pub struct Session {
   pub defs_loaded: bool,
   /// The outcome of the last definitions load.
   pub defs_status: String,
+  /// The revision last loaded for, successfully or not, so a failure isn't retried every frame.
+  defs_attempted: GameVersion,
   /// The revision this frame was read as: `version_override`, else `detected_version`.
   pub version: GameVersion,
   pub detected_version: Option<GameVersion>,
@@ -132,6 +134,7 @@ impl Session {
       structs,
       defs_loaded,
       defs_status,
+      defs_attempted: GameVersion::default(),
       version: GameVersion::default(),
       detected_version: None,
       version_override: None,
@@ -275,10 +278,12 @@ impl Session {
     }
     // Until a disc is detected, fall back to the revision every offset was written against.
     self.version = self.version_override.or(detected).unwrap_or_default();
-    if self.defs_loaded && self.version != self.structs.version {
+    if self.version != self.defs_attempted {
+      self.defs_attempted = self.version;
       match load_defs(&mut self.structs, self.version) {
         Ok(text) => {
           println!("{text}");
+          self.defs_loaded = true;
           self.defs_status = text;
         }
         Err(err) => {

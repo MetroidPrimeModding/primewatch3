@@ -3,7 +3,7 @@
 
 use std::path::Path;
 
-use crate::mem::game_version::GameVersion;
+use crate::mem::game_version::Game;
 use crate::mem::live_reader::LiveReader;
 use crate::mem::resource_names::ResourceNameDisplay;
 use crate::world::renderer::{TrailColorMode, VelocityDisplay, WorldRenderer};
@@ -93,14 +93,17 @@ impl MenuBar<'_> {
           None => format!("Auto: not detected, using {}", self.session.version),
         };
         ui.radio_value(&mut self.session.version_override, None, auto);
-        ui.separator();
-        for v in GameVersion::ALL {
-          let label = if v.is_supported(Path::new(DEFS_DIR)) {
-            v.to_string()
-          } else {
-            format!("{v} - no layouts")
-          };
-          ui.radio_value(&mut self.session.version_override, Some(v), label);
+        for game in Game::ALL {
+          ui.separator();
+          ui.label(game.label());
+          for v in game.versions() {
+            let label = if v.is_supported(Path::new(DEFS_DIR)) {
+              v.to_string()
+            } else {
+              format!("{v} - no layouts")
+            };
+            ui.radio_value(&mut self.session.version_override, Some(v), label);
+          }
         }
       });
     });

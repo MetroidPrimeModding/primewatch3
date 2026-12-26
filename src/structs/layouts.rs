@@ -366,12 +366,13 @@ impl LayoutDb {
 
 impl GameVersion {
   /// The revision whose layouts `.bs` field references resolve against: this one if
-  /// `defs_dir` has its layouts, otherwise the default. Checks the disk on every call.
+  /// `defs_dir` has its layouts, otherwise its game's default. Never another game's. Checks
+  /// the disk on every call.
   pub fn layout_version(self, defs_dir: &Path) -> GameVersion {
     if layouts_path(defs_dir, self).is_file() {
       self
     } else {
-      GameVersion::default()
+      self.game().default_version()
     }
   }
 }
@@ -458,6 +459,10 @@ mod tests {
     assert_eq!(
       GameVersion::TrilogyNtsc.layout_version(defs_dir()),
       GameVersion::NtscU0_00
+    );
+    assert_eq!(
+      GameVersion::EchoesPal.layout_version(Path::new("no-such-dir")),
+      GameVersion::EchoesNtscU
     );
   }
 
