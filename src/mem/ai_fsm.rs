@@ -1,4 +1,5 @@
-//! Reads a `CPatterned`'s AI state machine (`CStateMachine`) out of live memory.
+//! Reads an enemy's AI state machine out of live memory. Echoes' are read by
+//! `echoes_fsm` into the same `FsmGraph`; the rest of this describes Prime 1's `CStateMachine`.
 //!
 //! The graph comes from per-enemy `AFSM` assets, but the loaded form is plain data:
 //! `CAiState`s whose `mFirstTrigger` points at `mNumTriggers` chain heads, each head
@@ -10,6 +11,8 @@
 use std::collections::HashMap;
 
 use crate::ctx::Ctx;
+use crate::mem::echoes_fsm;
+use crate::mem::game_version::Game;
 use crate::structs::prime_structs::GameInstance;
 
 const MAX_STATES: u32 = 256;
@@ -31,6 +34,8 @@ pub struct FsmCond {
 pub struct FsmChain {
   pub conds: Vec<FsmCond>,
   pub target: Option<usize>,
+  /// The state the chain enters in a target that is a sub-machine, if it names one.
+  pub entry: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -39,6 +44,8 @@ pub struct FsmState {
   pub address: u32,
   pub name: String,
   pub chains: Vec<FsmChain>,
+  /// For a state that is a whole machine (Echoes `FSM2`), the address of what runs it.
+  pub sub_machine: Option<u32>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -110,6 +117,10 @@ fn trigger_label(names: &HashMap<Ptmf, String>, func: Ptmf) -> String {
 
 /// `None` if `entity` has no loaded state machine (not a `CPatterned`, or unreadable).
 pub fn read_fsm(ctx: &Ctx, entity: &GameInstance) -> Option<FsmGraph> {
+  if ctx.version.game() == Game::Echoes {
+    let dispatcher = entity.get_member(ctx, "stateMachine")?;
+    return echoes_fsm::read_dispatcher(ctx, dispatcher.address);
+  }
   let sms = entity.get_member(ctx, "stateMachineState")?;
   let machine = sms.get_member(ctx, "machine")?;
   if !is_game_ptr(machine.address) {
@@ -176,13 +187,18 @@ pub fn read_fsm(ctx: &Ctx, entity: &GameInstance) -> Option<FsmGraph> {
             .get_member(ctx, "andTrigger")
             .filter(|n| is_game_ptr(n.address));
         }
-        chains.push(FsmChain { conds, target });
+        chains.push(FsmChain {
+          conds,
+          target,
+          entry: None,
+        });
       }
     }
     states.push(FsmState {
       address: state.address,
       name,
       chains,
+      sub_machine: None,
     });
   }
 
@@ -225,8 +241,7 @@ mod tests {
     let structs = load_defs();
     let mut checked = 0;
     let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/captures/prime1/GM8E01_00");
-    for entry in std::fs::read_dir(dir).into_iter().flatten().flatten()
-    {
+    for entry in std::fs::read_dir(dir).into_iter().flatten().flatten() {
       let path = entry.path();
       if path.extension().is_none_or(|e| e != "raw") {
         continue;

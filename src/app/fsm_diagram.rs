@@ -99,17 +99,17 @@ fn arrow_head(painter: &egui::Painter, curve: [Pos2; 4], stroke: Stroke) {
 }
 
 /// `recent` lists the previous states, most recent first. A status line under the canvas names the
-/// hovered edge's (or node's) transitions.
+/// hovered edge's (or node's) transitions. Returns the sub-machine node clicked, if any.
 pub fn show_diagram(
   ui: &mut egui::Ui,
   graph: &FsmGraph,
   show_labels: bool,
   recent: [Option<usize>; HISTORY_LEN],
-) {
+) -> Option<usize> {
   let n = graph.states.len();
   if n == 0 {
     ui.label("Empty state machine.");
-    return;
+    return None;
   }
   let font = egui::TextStyle::Body.resolve(ui.style());
   let text_color = ui.visuals().text_color();
@@ -142,6 +142,7 @@ pub fn show_diagram(
 
   let mut status = String::new();
   let mut reset = false;
+  let mut open = None;
   egui::ScrollArea::both()
     .id_salt("fsm-diagram")
     .auto_shrink([false, false])
@@ -156,8 +157,11 @@ pub fn show_diagram(
         let r = ui.interact(
           rect,
           egui::Id::unique(("fsm-node", graph.machine, i)),
-          Sense::drag(),
+          Sense::click_and_drag(),
         );
+        if r.clicked() && graph.states[i].sub_machine.is_some() {
+          open = Some(i);
+        }
         if r.dragged() {
           let d = r.drag_delta();
           positions[i] = Pos2::new(
@@ -289,6 +293,14 @@ pub fn show_diagram(
           Stroke::new(1.5, border),
           egui::StrokeKind::Inside,
         );
+        if graph.states[i].sub_machine.is_some() {
+          painter.rect_stroke(
+            rect.shrink(3.0),
+            3.0,
+            Stroke::new(1.0, border),
+            egui::StrokeKind::Inside,
+          );
+        }
         let color = if current || rank.is_some() {
           Color32::WHITE
         } else {
@@ -311,10 +323,11 @@ pub fn show_diagram(
   ui.ctx()
     .data_mut(|d| d.insert_persisted(positions_id, stored));
   ui.label(if status.is_empty() {
-    "Green: current, yellow: previous two states. Drag nodes to rearrange; hover an arrow or node for its transitions.".to_string()
+    "Green: current, yellow: previous two states. Drag nodes to rearrange; hover an arrow or node for its transitions; click a double-bordered sub-machine to open it.".to_string()
   } else {
     status
   });
+  open
 }
 
 #[cfg(test)]

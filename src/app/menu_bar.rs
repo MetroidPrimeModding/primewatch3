@@ -176,10 +176,7 @@ impl MenuBar<'_> {
       ui.checkbox(&mut self.panels.show_globals, "Globals");
       ui.checkbox(&mut self.panels.objects.open, "Objects");
       ui.checkbox(&mut self.panels.show_raw_data, "Raw Data View");
-      ui.add_enabled(
-        self.session.version.game().features().fsm_viewer,
-        egui::Checkbox::new(&mut self.panels.show_patterned, "Patterned AI States"),
-      );
+      ui.checkbox(&mut self.panels.show_patterned, "Patterned AI States");
       ui.checkbox(&mut self.session.scripts.show_window, "Scripting");
       ui.add_enabled(
         has_timeline,

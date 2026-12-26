@@ -5,7 +5,7 @@ can't be checked against a dump). `tools/find_echoes_rooms.py` lists which rooms
 
 Already drawn: triggers (box, orientated, ellipsoid, cylinder, water, safe zones), docks, doors,
 platforms and script actors (box or collision hull), pickups, projectiles, bombs, power bombs,
-collision actors, swarms. Enemies get a box and their health, other `CPhysicsActor`s and `CActor`s a box.
+collision actors, swarms. Enemies get a box, their health and AI state, other `CPhysicsActor`s and `CActor`s a box.
 
 ## Working on a row
 
@@ -88,5 +88,4 @@ name it there and run `tools/gen_decomp_data.sh`. Changes to `../echoes-decomp` 
 
 ## Needs the user
 
-- AI state names over enemies. Echoes has no `CAiState`, so `patterned_state_name` finds nothing.
 - Bosses made of several entities, beyond the collision actors that are already drawn.

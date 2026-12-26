@@ -1,0 +1,78 @@
+// The AFSM dispatcher, as in Prime 1. Its states are shared by everything using the asset.
+struct CTrigger {
+  u8 name = mName
+  f32 arg = mArg
+  *CTrigger andTrigger = mAndTrigger
+  *CState state = mState
+  bool negated = mLNot
+}
+
+struct CState {
+  u8 name = mName
+  u32 numTriggers = mNumTriggers
+  *CTrigger firstTrigger = mFirstTrigger
+}
+
+struct CStateMachine {
+  rstl::vector<CState> states = mStates.mCount
+}
+
+struct CStateMachineState {
+  *CStateMachine machine = mMachine
+  *CState state = mState
+  f32 time = mTime
+}
+
+// The FSM2 dispatcher. A state can be a whole sub-machine with its own dispatcher, and
+// transitions pass through trigger and code nodes on their way to a state.
+
+// `rstl::pair<rstl::string, const CState2*>`. The string names the state to enter when the
+// target is a sub-machine.
+struct SStateMachine2Transition {
+  size 0x14
+  *u8 label 0x0
+  u32 target 0x10
+}
+
+struct CState2State {
+  *u8 name = mName
+  rstl::vector<SStateMachine2Transition> transitions = mTransitions.mCount
+}
+
+struct CState2Code {
+  *u8 name = mName
+  rstl::vector<SStateMachine2Transition> transitions = mTransitions.mCount
+}
+
+struct CState2Trigger {
+  *u8 name = mName
+  f32 arg = mArgument
+  rstl::vector<SStateMachine2Transition> transitions = mTransitions.mCount
+  bool negated = mNegate
+}
+
+struct CState2SubMachine {
+  *u8 name = mName
+  rstl::vector<SStateMachine2Transition> transitions = mTransitions.mCount
+}
+
+struct CGenericFSM2 {
+  rstl::vector<CState2State> states = mStates.mCount
+  rstl::vector<CState2SubMachine> subMachines = mSubMachines.mCount
+}
+
+struct SSubMachine {
+  u32 state = mState
+  *CGenericFSM2State machine = mMachine
+}
+
+struct CGenericFSM2State {
+  *CGenericFSM2 machine = mMachine
+  rstl::vector<SSubMachine> subMachines = mSubMachines.mCount
+  u32 state = mState
+  f32 time = mTime
+}
+
+// Either of the two; its vtable says which.
+struct IGenericFSMState {
+}

@@ -8,6 +8,8 @@
 use std::collections::BTreeMap;
 
 use crate::ctx::Ctx;
+use crate::mem::echoes_fsm::echoes_state;
+use crate::mem::game_version::Game;
 use crate::mem::globals::{get_main, get_state_manager};
 use crate::mem::modules::ClassResolver;
 use crate::structs::prime_structs::GameInstance;
@@ -94,9 +96,12 @@ pub fn get_all_objects(ctx: &Ctx) -> BTreeMap<TUniqueID, GameInstance> {
   objects
 }
 
-/// Name of the AI state a `CPatterned` is currently in. `None` before the first
-/// `Think` (null `mState`) or if the pointer is not a plausible game address.
+/// Name of the AI state an enemy is in. `None` before the first `Think` (null `mState`) or if
+/// the pointer is not a plausible game address.
 pub fn patterned_state_name(ctx: &Ctx, entity: &GameInstance) -> Option<String> {
+  if ctx.version.game() == Game::Echoes {
+    return echoes_state(ctx, entity).map(|s| s.name);
+  }
   let state = entity
     .get_member(ctx, "stateMachineState")?
     .get_member(ctx, "state")?;
@@ -106,12 +111,35 @@ pub fn patterned_state_name(ctx: &Ctx, entity: &GameInstance) -> Option<String> 
   state.get_member(ctx, "name")?.read_string(ctx)
 }
 
-/// Address of the `CAiState` a `CPatterned` is in; unique per state, unlike its name.
-pub fn patterned_state_address(ctx: &Ctx, entity: &GameInstance) -> Option<u32> {
+/// Addresses of the states an enemy is in, outermost machine first. Only Echoes nests them.
+/// Unlike names, they are unique per state.
+pub fn patterned_state_path(ctx: &Ctx, entity: &GameInstance) -> Option<Vec<u32>> {
+  if ctx.version.game() == Game::Echoes {
+    return echoes_state(ctx, entity).map(|s| s.path);
+  }
   let state = entity
     .get_member(ctx, "stateMachineState")?
     .get_member(ctx, "state")?;
-  (state.address >= 0x8000_0000).then_some(state.address)
+  (state.address >= 0x8000_0000).then_some(vec![state.address])
+}
+
+/// Seconds the enemy has been in its state.
+pub fn patterned_state_time(ctx: &Ctx, entity: &GameInstance) -> Option<f32> {
+  if ctx.version.game() == Game::Echoes {
+    return echoes_state(ctx, entity).map(|s| s.time);
+  }
+  entity
+    .get_member(ctx, "stateMachineState")?
+    .get_member(ctx, "time")?
+    .read_f32(ctx)
+}
+
+pub fn has_state_machine(ctx: &Ctx, entity: &GameInstance) -> bool {
+  let member = match ctx.version.game() {
+    Game::Prime1 => "stateMachineState",
+    Game::Echoes => "stateMachine",
+  };
+  entity.get_member(ctx, member).is_some()
 }
 
 pub fn get_object_by_entity_id(ctx: &Ctx, eid: u16) -> Option<GameInstance> {

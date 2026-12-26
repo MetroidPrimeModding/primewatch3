@@ -290,8 +290,10 @@ mod tests {
                 negated: false,
               }],
               target: Some(t),
+              entry: None,
             })
             .collect(),
+          sub_machine: None,
         })
         .collect(),
     }
@@ -474,7 +476,10 @@ mod tests {
     let structs = load_defs();
     let mut mem = GameMemory::new();
     mem
-      .load_from_file(concat!(env!("CARGO_MANIFEST_DIR"), "/captures/prime1/GM8E01_00/mem1_exo_room1.raw"))
+      .load_from_file(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/captures/prime1/GM8E01_00/mem1_exo_room1.raw"
+      ))
       .unwrap();
     let ctx = Ctx::new(&structs, &mem, GameVersion::default());
     for e in get_all_objects(&ctx).values() {

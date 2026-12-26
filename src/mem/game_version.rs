@@ -19,7 +19,6 @@ pub struct GameFeatures {
   pub ball_camera_failsafe: bool,
   pub reposition_failsafe: bool,
   pub shot_path: bool,
-  pub fsm_viewer: bool,
   pub trace: bool,
 }
 
@@ -48,7 +47,6 @@ impl Game {
       ball_camera_failsafe: prime1,
       reposition_failsafe: prime1,
       shot_path: prime1,
-      fsm_viewer: prime1,
       trace: prime1,
     }
   }

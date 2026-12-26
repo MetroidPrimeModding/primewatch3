@@ -187,9 +187,6 @@ struct CSandwormEye: CPhysicsActor {}
 struct CScriptCoin: CPhysicsActor {}
 struct CScriptDebris: CPhysicsActor {}
 
-// CAi
-struct CAIMannedTurret: CAi {}
-
 // CPatterned
 struct CAtomicAlpha: CPatterned {}
 struct CAtomicBeta: CPatterned {}

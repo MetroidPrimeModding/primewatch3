@@ -481,7 +481,7 @@ impl AppWindow {
       panels
         .objects
         .render(egui_ctx, ctx, &panels.inspector, &session.objects);
-      if panels.show_patterned && ctx.version.game().features().fsm_viewer {
+      if panels.show_patterned {
         render_patterned_window(egui_ctx, ctx, &session.objects, &mut panels.show_patterned);
       }
     }
