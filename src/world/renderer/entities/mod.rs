@@ -18,6 +18,7 @@ mod platform;
 mod player;
 mod power_bomb;
 mod projectile;
+mod swarm;
 mod trigger;
 mod volume;
 
@@ -85,6 +86,8 @@ pub enum EntityKind {
   PhysicsActor,
   /// Echoes only: an actor whose shape isn't its `renderBounds`.
   Volume,
+  /// Echoes only.
+  Swarm,
   Actor,
 }
 
@@ -131,6 +134,11 @@ const ECHOES_KINDS: &[(&str, EntityKind)] = &[
   ("CScriptGrapplePoint", EntityKind::Volume),
   ("CScriptRepulsor", EntityKind::Volume),
   ("CScriptPlayerTurret", EntityKind::Volume),
+  ("CSwarmBasics", EntityKind::Swarm),
+  ("CBacteriaSwarm", EntityKind::Swarm),
+  ("CSnakeWeedSwarm", EntityKind::Swarm),
+  ("CFishCloud", EntityKind::Swarm),
+  ("CIngSnatchingSwarm", EntityKind::Swarm),
   ("CActor", EntityKind::Actor),
 ];
 
@@ -276,6 +284,11 @@ impl WorldRenderer {
         EntityKind::Volume => {
           if actors.render_actors && !self.draw_volume(ctx, entity, is_highlighted) {
             self.draw_actor(ctx, entity, is_highlighted);
+          }
+        }
+        EntityKind::Swarm => {
+          if actors.render_swarms {
+            self.draw_swarm(ctx, entity, is_highlighted);
           }
         }
         EntityKind::Actor => {

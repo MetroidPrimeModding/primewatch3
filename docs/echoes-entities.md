@@ -5,7 +5,7 @@ can't be checked against a dump). `tools/find_echoes_rooms.py` lists which rooms
 
 Already drawn: triggers (box, orientated, ellipsoid, cylinder, water, safe zones), docks, doors,
 platforms and script actors (box or collision hull), pickups, projectiles, bombs, power bombs,
-collision actors. Enemies get a box and their health, other `CPhysicsActor`s and `CActor`s a box.
+collision actors, swarms. Enemies get a box and their health, other `CPhysicsActor`s and `CActor`s a box.
 
 ## Working on a row
 
@@ -65,6 +65,19 @@ a repulsor's radius, which it doesn't store.
 | `CScriptRepulsor` | a sphere of `mRadius` | sanc | done |
 | `CScriptPlayerTurret` | `mBounds` | sanc entrance | done |
 
+## Swarms
+
+`src/world/renderer/entities/swarm.rs` draws each body as a small box under "Render swarms".
+`echoes_swarm_bodies_are_inside_the_games_bounds` checks them.
+
+| Class | What to draw | In a dump | Status |
+|---|---|---|---|
+| `CSwarmBasics` (and subclasses) | active `mBoids`, `mBoidRadius` across | flyer, ing blob, metaree | done |
+| `CBacteriaSwarm` | active `mBoids`, `mBoidRadius` across | reliquary access | done |
+| `CSnakeWeedSwarm` | a post at each weed, sunk by its `mDepth` | torvus lagoon | done |
+| `CFishCloud` | active `mBoids` | torvus lagoon | done |
+| `CIngSnatchingSwarm` | `mTouchBounds` (an optional) | no | blocked: dump with the swarm on screen |
+
 ## Classes in REL modules
 
 Every entity class in a REL module now has a named vtable, so none should show up as `CEntity`.
@@ -76,5 +89,4 @@ name it there and run `tools/gen_decomp_data.sh`. Changes to `../echoes-decomp` 
 ## Needs the user
 
 - AI state names over enemies. Echoes has no `CAiState`, so `patterned_state_name` finds nothing.
-- Swarms (`CSwarmBasics` and similar), which are one entity with many bodies.
 - Bosses made of several entities, beyond the collision actors that are already drawn.

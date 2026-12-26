@@ -55,19 +55,16 @@ struct CScriptGuiMenu: CScriptGuiWidget {}
 struct CScriptGuiSlider: CScriptGuiWidget {}
 
 // CActor
-struct CBacteriaSwarm: CActor {}
 struct CDamageEffect: CActor {}
 struct CDigitalGuardianKneeArmor: CActor {}
 struct CEchoTarget: CActor {}
 struct CEffect: CActor {}
 struct CElitePirateGrenadeLauncher: CActor {}
-struct CFishCloud: CActor {}
 struct CFishCloudModifier: CActor {}
 struct CGameHint: CActor {}
 struct CGameLight: CActor {}
 struct CIngExitHostEffect: CActor {}
 struct CIngMiniPortalAttack: CActor {}
-struct CIngSnatchingSwarm: CActor {}
 struct CMediumIngTentacle: CActor {}
 struct CRezbitEffect: CActor {}
 struct CScriptAIHint: CActor {}
@@ -101,11 +98,9 @@ struct CScriptVisorGoo: CActor {}
 struct CScriptWaypoint: CActor {}
 struct CShadowDecoy: CActor {}
 struct CShockWave: CActor {}
-struct CSnakeWeedSwarm: CActor {}
 struct CSpankWeedCollisionActor: CActor {}
 struct CSplinterCable: CActor {}
 struct CSplitterBeamEffect: CActor {}
-struct CSwarmBasics: CActor {}
 struct CUnknownActor137: CActor {}
 
 // CEffect

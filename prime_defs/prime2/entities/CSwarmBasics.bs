@@ -1,0 +1,9 @@
+struct CSwarmBasics: CActor {
+    rstl::vector<CSwarmBasics::CBoid> boids = mBoids.mCount
+    f32 boidRadius = mBoidRadius
+}
+
+struct CSwarmBasics::CBoid {
+    CTransform transform = mTransform
+    bool active = mActive
+}

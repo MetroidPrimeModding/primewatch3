@@ -433,6 +433,7 @@ pub fn render_world_object_menu_items(
     ui.checkbox(&mut actors.render_projectiles, "Render projectiles");
     ui.checkbox(&mut actors.render_ai, "Render AI");
     ui.checkbox(&mut actors.render_pickups, "Render Pickups");
+    ui.checkbox(&mut actors.render_swarms, "Render swarms");
     ui.checkbox(&mut actors.render_physics_actors, "Render physics actors");
     ui.checkbox(
       &mut actors.render_physics_collision,

@@ -144,6 +144,7 @@ pub struct ActorRenderConfig {
   pub render_projectiles: bool,
   pub render_ai: bool,
   pub render_pickups: bool,
+  pub render_swarms: bool,
   pub render_collision_actors: bool,
   pub render_physics_actors: bool,
   /// `CPhysicsActor` collision, drawn like the area mesh: the `CCollidableAABox`
@@ -160,6 +161,7 @@ impl Default for ActorRenderConfig {
       render_projectiles: true,
       render_ai: true,
       render_pickups: true,
+      render_swarms: true,
       render_collision_actors: true,
       render_physics_actors: false,
       render_physics_collision: true,
