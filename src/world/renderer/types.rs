@@ -161,7 +161,7 @@ impl Default for ActorRenderConfig {
       render_projectiles: true,
       render_ai: true,
       render_pickups: true,
-      render_swarms: true,
+      render_swarms: false,
       render_collision_actors: true,
       render_physics_actors: false,
       render_physics_collision: true,
