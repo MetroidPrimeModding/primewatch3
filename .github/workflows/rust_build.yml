@@ -94,9 +94,9 @@ jobs:
           - os: ubuntu-latest
             bin: primewatch3
             archive: primewatch3-linux.tar.gz
-          - os: macos-latest
-            bin: primewatch3
-            archive: primewatch3-macos.tar.gz
+#          - os: macos-latest
+#            bin: primewatch3
+#            archive: primewatch3-macos.tar.gz
     steps:
     - uses: actions/checkout@v7
       with:
@@ -197,6 +197,6 @@ jobs:
         files: |
           primewatch3-windows.zip
           primewatch3-linux.tar.gz
-          primewatch3-macos.tar.gz
+#          primewatch3-macos.tar.gz
         fail_on_unmatched_files: true
         body_path: release-notes.md
