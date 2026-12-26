@@ -1,0 +1,5 @@
+struct CMinorIng: CPatterned {
+    u32 form = mForm
+    rstl::optional_object<CAABB> puddleBounds = mPuddleBounds
+    rstl::optional_object<CAABB> bodyBounds = mBodyBounds
+}

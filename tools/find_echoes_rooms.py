@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Lists the Echoes rooms holding the objects docs/echoes-entities.md needs dumps of.
+"""Lists the Echoes rooms placing entities of given types, to know where to take a dump.
 
 usage: find_echoes_rooms.py <PrimeWorldEditor Echoes project dir> [object type ...]
 
@@ -14,7 +14,7 @@ import zlib
 from collections import defaultdict
 from pathlib import Path
 
-# Class in the doc -> the room objects that create it. Projectiles and the like may also be made
+# Class -> the room objects that create it. Projectiles and the like may also be made
 # at runtime by objects not listed here.
 TARGETS = {
     "CWallCrawler": ["KRAL", "PARA", "WLWK", "PILB", "OCTS"],

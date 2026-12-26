@@ -213,7 +213,6 @@ struct CKrocuss: CPatterned {}
 struct CLumite: CPatterned {}
 struct CMediumIng: CPatterned {}
 struct CMetaree: CPatterned {}
-struct CMinorIng: CPatterned {}
 struct CMysteryFlyer: CPatterned {}
 struct CPuddleSpore: CPatterned {}
 struct CPuffer: CPatterned {}

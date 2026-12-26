@@ -52,7 +52,6 @@ If either is not available, and you need to use them, prompt the user to clone t
 - Material bits differ: `Solid` is bit 19 in Prime 1 and 59 in Echoes. `CMaterialList`'s constants
   are Prime 1's; shared code uses `CMaterialList::solid(game)` and `flipped_tri(game)`.
 - Each game has its own table of how entities are drawn (`src/world/renderer/entities/mod.rs`).
-  `docs/echoes-entities.md` lists the Echoes ones that still need work.
 - Trigger flags differ too: `trigger_flags` translates Echoes' to Prime 1's.
 
 ## Build & check

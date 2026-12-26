@@ -79,6 +79,33 @@ fn is_dark_samus_diving(ctx: &Ctx, entity: &GameInstance) -> Option<bool> {
   Some(action == DIVE_ATTACK && !rebounding && pos.distance(target) < MAX_DISTANCE)
 }
 
+/// Whether the `CCollisionPrimitive` member's material list has `Solid`.
+fn is_solid_primitive(ctx: &Ctx, entity: &GameInstance, member: &str) -> bool {
+  walk_member(ctx, entity, &[member, "material"])
+    .and_then(|m| m.read_u64(ctx))
+    .is_some_and(|mask| CMaterialList(mask).contains(CMaterialList::solid(ctx.version.game())))
+}
+
+/// A `CMinorIng` hangs its box from a bone of its model, so take the world-space one it
+/// saved, chosen by form as `CMinorIng::GetTouchBounds` does. `None` until its first think.
+fn minor_ing_bounds(ctx: &Ctx, entity: &GameInstance) -> Option<(Vec3, Vec3)> {
+  const PUDDLE: u32 = 1;
+  let form = entity.get_member(ctx, "form")?.read_u32(ctx)?;
+  let member = if form == PUDDLE {
+    "puddleBounds"
+  } else {
+    "bodyBounds"
+  };
+  let bounds = entity.get_member(ctx, member)?;
+  if !bounds.get_member(ctx, "valid")?.read_bool(ctx)? {
+    return None;
+  }
+  Some((
+    read_vec3_at(ctx, &bounds, &["value", "min"])?,
+    read_vec3_at(ctx, &bounds, &["value", "max"])?,
+  ))
+}
+
 fn overridden_collision_primitives(
   game: Game,
 ) -> &'static [(&'static str, &'static str, PrimShape)] {
@@ -200,6 +227,14 @@ impl WorldRenderer {
     entity: &GameInstance,
     is_highlighted: bool,
   ) -> bool {
+    if entity.extends_class(ctx, "CMinorIng") {
+      if is_solid_primitive(ctx, entity, "collisionPrimitive")
+        && let Some((min, max)) = minor_ing_bounds(ctx, entity)
+      {
+        self.draw_collision_aabox(min, max, is_highlighted);
+      }
+      return true;
+    }
     let Some(&(_, member, shape)) = overridden_collision_primitives(ctx.version.game())
       .iter()
       .find(|(class, ..)| entity.extends_class(ctx, class))
@@ -232,13 +267,8 @@ impl WorldRenderer {
     // enemy drops the flag when dead / frozen and then isn't solid collision.
     // The OBB group carries its material one pointer deeper; skip the gate for
     // it, as `draw_platform_collision` does for the identical `treeGroup`.
-    if shape != PrimShape::Obb {
-      let has_solid = walk_member(ctx, entity, &[member, "material"])
-        .and_then(|m| m.read_u64(ctx))
-        .is_some_and(|mask| CMaterialList(mask).contains(CMaterialList::solid(ctx.version.game())));
-      if !has_solid {
-        return;
-      }
+    if shape != PrimShape::Obb && !is_solid_primitive(ctx, entity, member) {
+      return;
     }
 
     match shape {
@@ -558,6 +588,45 @@ mod tests {
         assert!(offset.truncate().length() < 0.01, "{class}: {offset}");
       }
     }
+  }
+
+  #[test]
+  fn echoes_minor_ing_bounds_match_the_games_sorted_lists() {
+    let version = GameVersion::EchoesNtscU;
+    let structs = load_defs_for(version);
+    let Some(mem) = load_mem1_echoes_room("base_access") else {
+      return;
+    };
+    let ctx = Ctx::new(&structs, &mem, version);
+    let listed = sorted_list_bounds(&ctx);
+    let mut checked = 0;
+    for entity in get_all_objects(&ctx).values() {
+      if !entity.extends_class(&ctx, "CMinorIng") {
+        continue;
+      }
+      let (Some((min, max)), Some(list)) = (
+        minor_ing_bounds(&ctx, entity),
+        listed.get(&entity.address).copied(),
+      ) else {
+        continue;
+      };
+      let pos = read_transform_member(&ctx, entity, "transform")
+        .unwrap()
+        .w_axis
+        .truncate()
+        + read_vec3_at(&ctx, entity, &["primitiveOffset"]).unwrap();
+      let want_min =
+        min.min(pos + read_vec3_at(&ctx, entity, &["baseBoundingBox", "min"]).unwrap());
+      let want_max =
+        max.max(pos + read_vec3_at(&ctx, entity, &["baseBoundingBox", "max"]).unwrap());
+      // The list trails a moving Ing by a frame, so allow for some drift.
+      let size = (want_max - want_min) - (list.1 - list.0);
+      let centre = (want_max + want_min - list.1 - list.0) / 2.0;
+      assert!(size.abs().max_element() < 0.05, "size off by {size}");
+      assert!(centre.abs().max_element() < 0.2, "centre off by {centre}");
+      checked += 1;
+    }
+    assert!(checked > 0, "no CMinorIng to compare");
   }
 
   #[test]
