@@ -1,8 +1,10 @@
-//! The sample buffers of the MusyX aux effects (reverb, chorus, delay and the games' own). Rooms
-//! allocate and free them as you move around, so unlike the other scratch memory they can't be
-//! excluded in the header: they are zeroed in each frame instead.
+//! Audio buffers that come and go during play: those of the MusyX streams (music and other audio
+//! played off the disc) and of its aux effects (reverb, chorus, delay and the games' own). Unlike
+//! the other scratch memory they can't be excluded in the header: they are zeroed in each frame
+//! instead.
 //!
-//! Layouts are from `musyx.h`, and `CAuxEffect` and `CAuxEffectManager` in `prime-decomp`.
+//! Layouts are from `stream.h` and `musyx.h`, and `CAuxEffect` and `CAuxEffectManager` in
+//! `prime-decomp`.
 
 use std::ops::Range;
 
@@ -17,6 +19,19 @@ pub enum Effects {
   /// Echoes: `CSfxManager::mAuxEffectManager`.
   Manager(u32),
 }
+
+/// MusyX's `streamInfo`, an array of `STREAM_INFO`.
+pub struct Streams {
+  pub table: u32,
+  pub entry_size: u32,
+}
+
+const STREAMS: u32 = 64;
+const STREAM_STATE: u32 = 0xC;
+const STREAM_BUFFER: u32 = 0x14;
+const STREAM_BYTES: u32 = 0x1C;
+const STREAM_FREE: u32 = 0;
+const STREAM_INACTIVE: u32 = 3;
 
 const REVERB_HI: u32 = 0;
 const CHORUS: u32 = 1;
@@ -79,6 +94,34 @@ impl Effects {
             }
           }
         }
+      }
+    }
+    found.ranges
+  }
+}
+
+impl Streams {
+  /// Zeroes the buffers of the allocated streams in `mem` (MEM1).
+  pub fn clear_buffers(&self, mem: &mut [u8]) {
+    for range in self.buffers(mem) {
+      mem[range].fill(0);
+    }
+  }
+
+  fn buffers(&self, mem: &[u8]) -> Vec<Range<usize>> {
+    let mut found = Buffers {
+      mem,
+      ranges: Vec::new(),
+    };
+    for stream in 0..STREAMS {
+      let entry = self.table + stream * self.entry_size;
+      let state = found.word(entry + STREAM_STATE) >> 24;
+      // A freed stream keeps its pointer to memory that may since have been reused.
+      if state != STREAM_FREE && state <= STREAM_INACTIVE {
+        found.push(
+          found.word(entry + STREAM_BUFFER),
+          found.word(entry + STREAM_BYTES),
+        );
       }
     }
     found.ranges
@@ -179,6 +222,25 @@ mod tests {
     put(mem, ptr - 28, len);
     put(mem, ptr - 16, 0x8000_0001);
     put(mem, ptr - 4, 0xEAEA_EAEA);
+  }
+
+  #[test]
+  fn stream_buffers_are_cleared_unless_free() {
+    let streams = Streams {
+      table: 0x8000_1000,
+      entry_size: 0x64,
+    };
+    let mut mem = vec![0; 0x4_0000];
+    let entry = 0x8000_1000 + 0x64;
+    put(&mut mem, entry + STREAM_BUFFER, 0x8001_0000);
+    put(&mut mem, entry + STREAM_BYTES, 0x800);
+    allocate(&mut mem, 0x8001_0000, 0x800);
+    assert!(streams.buffers(&mem).is_empty());
+
+    // The state is the first byte of its word.
+    put(&mut mem, entry + STREAM_STATE, 2 << 24);
+    let buffer = 0x1_0000..0x1_0800;
+    assert_eq!(streams.buffers(&mem), [buffer]);
   }
 
   #[test]

@@ -4,7 +4,7 @@
 //! Addresses come from `config/<id>/symbols.txt` in `prime-decomp` and
 //! `echoes-decomp`.
 
-use crate::effects::Effects;
+use crate::effects::{Effects, Streams};
 use std::ops::Range;
 
 /// Where MusyX keeps the pointers to its sample buffers: decoded and mixed audio that is rebuilt
@@ -41,6 +41,7 @@ pub struct Version {
   pub spare_buffer: (u32, u32),
   pub audio: Audio,
   pub effects: Effects,
+  pub streams: Streams,
 }
 
 pub const VERSIONS: &[Version] = &[
@@ -67,6 +68,10 @@ pub const VERSIONS: &[Version] = &[
       current: 0x805A_8770,
       effects: [0x805A_4B68, 0x805A_4D48, 0x805A_4DE4, 0x805A_4F38],
     },
+    streams: Streams {
+      table: 0x8055_13F8,
+      entry_size: 0x64,
+    },
   },
   Version {
     id: "GM8E01_01",
@@ -90,6 +95,10 @@ pub const VERSIONS: &[Version] = &[
     effects: Effects::Statics {
       current: 0x805A_8950,
       effects: [0x805A_4D48, 0x805A_4F28, 0x805A_4FC4, 0x805A_5118],
+    },
+    streams: Streams {
+      table: 0x8055_15D8,
+      entry_size: 0x64,
     },
   },
   Version {
@@ -115,6 +124,10 @@ pub const VERSIONS: &[Version] = &[
       current: 0x805A_9800,
       effects: [0x805A_5BE8, 0x805A_5DC8, 0x805A_5E64, 0x805A_5FB8],
     },
+    streams: Streams {
+      table: 0x8055_2478,
+      entry_size: 0x64,
+    },
   },
   Version {
     id: "GM8E01_48",
@@ -138,6 +151,10 @@ pub const VERSIONS: &[Version] = &[
     effects: Effects::Statics {
       current: 0x805A_8450,
       effects: [0x805A_4848, 0x805A_4A28, 0x805A_4AC4, 0x805A_4C18],
+    },
+    streams: Streams {
+      table: 0x8055_10D8,
+      entry_size: 0x64,
     },
   },
   Version {
@@ -163,6 +180,10 @@ pub const VERSIONS: &[Version] = &[
       current: 0x8046_A848,
       effects: [0x8046_6C08, 0x8046_6DE8, 0x8046_6E84, 0x8046_6FD8],
     },
+    streams: Streams {
+      table: 0x8041_3498,
+      entry_size: 0x64,
+    },
   },
   Version {
     id: "GM8J01_00",
@@ -187,6 +208,10 @@ pub const VERSIONS: &[Version] = &[
       current: 0x8059_1808,
       effects: [0x8058_DBC8, 0x8058_DDA8, 0x8058_DE44, 0x8058_DF98],
     },
+    streams: Streams {
+      table: 0x8053_A458,
+      entry_size: 0x64,
+    },
   },
   Version {
     id: "G2ME01",
@@ -208,6 +233,10 @@ pub const VERSIONS: &[Version] = &[
       num_voices: 0x8041_A352,
     },
     effects: Effects::Manager(0x8041_52DC),
+    streams: Streams {
+      table: 0x803F_1918,
+      entry_size: 0x68,
+    },
   },
   Version {
     id: "G2MP01",
@@ -229,6 +258,10 @@ pub const VERSIONS: &[Version] = &[
       num_voices: 0x8041_B652,
     },
     effects: Effects::Manager(0x8041_65BC),
+    streams: Streams {
+      table: 0x803F_2B38,
+      entry_size: 0x68,
+    },
   },
   Version {
     id: "G2MJ01",
@@ -250,6 +283,10 @@ pub const VERSIONS: &[Version] = &[
       num_voices: 0x8041_D3D2,
     },
     effects: Effects::Manager(0x8041_833C),
+    streams: Streams {
+      table: 0x803F_48B8,
+      entry_size: 0x68,
+    },
   },
 ];
 
@@ -269,6 +306,13 @@ const MAX_HEAP_BUFFER: u32 = 0x10_0000;
 impl Version {
   /// The ranges to leave out of a recording that starts with `mem` (MEM1). A heap buffer that
   /// isn't allocated yet in `mem` is recorded.
+  /// Zeroes, in one frame of MEM1, the audio buffers that can't be excluded in a recording's
+  /// header because they are allocated and freed during play.
+  pub fn clear_audio_buffers(&self, mem: &mut [u8]) {
+    self.effects.clear_buffers(mem);
+    self.streams.clear_buffers(mem);
+  }
+
   pub fn transient_ranges(&self, mem: &[u8]) -> Vec<Range<usize>> {
     let offset = |addr: u32| (addr & 0x7FFF_FFFF) as usize;
     let bytes = |addr: u32, len: usize| mem.get(offset(addr)..offset(addr) + len);

@@ -13,7 +13,7 @@
 //! `CGraphics::mFrameCounter` is used.
 //!
 //! By default `delta` leaves out the GX FIFO, the skinning or GPUMemory scratch, the spare
-//! framebuffer, the audio sample and effect buffers and the main thread's stack (they read back
+//! framebuffer, the audio sample, stream and effect buffers and the main thread's stack (they read back
 //! as zeros); `--keep-scratch` records them.
 //!
 //! `raw` writes a `memstream::rawcap` file (every frame zstd'd independently, in parallel);
@@ -243,7 +243,7 @@ mod app {
       thread::spawn(move || {
         for mut job in job_rx {
           if let Some(v) = version.filter(|_| !keep_scratch) {
-            v.effects.clear_buffers(&mut job.buf);
+            v.clear_audio_buffers(&mut job.buf);
           }
           rec.push_frame(job.frame_no, 0, &job.buf)?;
           let _ = free_tx.send(job.buf);

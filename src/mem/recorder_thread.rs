@@ -95,11 +95,11 @@ impl Drop for RecorderThread {
   }
 }
 
-/// The effect buffers move, so unlike [`exclusions`] they are zeroed frame by frame.
-fn clear_effect_buffers(_mem: &mut [u8]) {
+/// The stream and effect buffers move, so unlike [`exclusions`] they are zeroed frame by frame.
+fn clear_audio_buffers(_mem: &mut [u8]) {
   #[cfg(any(target_os = "linux", windows))]
   if let Some(version) = dolphin_capture::versions::detect(_mem) {
-    version.effects.clear_buffers(_mem);
+    version.clear_audio_buffers(_mem);
   }
 }
 
@@ -126,7 +126,7 @@ fn write(
         flags,
         mut mem,
       } => {
-        clear_effect_buffers(&mut mem);
+        clear_audio_buffers(&mut mem);
         let recorder = match &mut recorder {
           Some(r) => r,
           None => {
