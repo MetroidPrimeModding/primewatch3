@@ -124,6 +124,9 @@ Ranges listed in the header are not recorded and read back as zeros in every fra
 used to drop the GX FIFO and the skinning (Prime 1) or `GPUMemory` (Echoes) scratch buffers, the spare framebuffer, the
 audio sample buffers and the main thread's stack (most of the changed bytes in both games, and not useful for inspection).
 
+The recorder also zeroes the reverb and other aux effect buffers. They are allocated and freed
+as rooms change, so they are not listed in the header: each frame is masked before it is written.
+
 - A page that lies entirely inside an excluded range is never stored.
 - A page that is partly excluded is compared and stored with the excluded bytes zeroed.
 - Deltas are computed against the previous frame **after masking**.

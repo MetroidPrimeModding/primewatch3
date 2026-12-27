@@ -95,6 +95,14 @@ impl Drop for RecorderThread {
   }
 }
 
+/// The effect buffers move, so unlike [`exclusions`] they are zeroed frame by frame.
+fn clear_effect_buffers(_mem: &mut [u8]) {
+  #[cfg(any(target_os = "linux", windows))]
+  if let Some(version) = dolphin_capture::versions::detect(_mem) {
+    version.effects.clear_buffers(_mem);
+  }
+}
+
 /// The scratch memory that `capture record` leaves out too.
 fn exclusions(_mem: &[u8]) -> Vec<Range<usize>> {
   #[cfg(any(target_os = "linux", windows))]
@@ -116,8 +124,9 @@ fn write(
       Message::Frame {
         frame_no,
         flags,
-        mem,
+        mut mem,
       } => {
+        clear_effect_buffers(&mut mem);
         let recorder = match &mut recorder {
           Some(r) => r,
           None => {

@@ -13,8 +13,8 @@
 //! `CGraphics::mFrameCounter` is used.
 //!
 //! By default `delta` leaves out the GX FIFO, the skinning or GPUMemory scratch, the spare
-//! framebuffer, the audio sample buffers and the main thread's stack (they read back as zeros);
-//! `--keep-scratch` records them.
+//! framebuffer, the audio sample and effect buffers and the main thread's stack (they read back
+//! as zeros); `--keep-scratch` records them.
 //!
 //! `raw` writes a `memstream::rawcap` file (every frame zstd'd independently, in parallel);
 //! `delta` writes the final paged XOR-delta stream directly.
@@ -241,7 +241,10 @@ mod app {
           .map_or_else(Vec::new, |v| v.transient_ranges(mem))
       });
       thread::spawn(move || {
-        for job in job_rx {
+        for mut job in job_rx {
+          if let Some(v) = version.filter(|_| !keep_scratch) {
+            v.effects.clear_buffers(&mut job.buf);
+          }
           rec.push_frame(job.frame_no, 0, &job.buf)?;
           let _ = free_tx.send(job.buf);
         }

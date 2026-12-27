@@ -4,6 +4,7 @@
 //! Addresses come from `config/<id>/symbols.txt` in `prime-decomp` and
 //! `echoes-decomp`.
 
+use crate::effects::Effects;
 use std::ops::Range;
 
 /// Where MusyX keeps the pointers to its sample buffers: decoded and mixed audio that is rebuilt
@@ -39,6 +40,7 @@ pub struct Version {
   /// `(mpSpareBuffer, mSpareBufferSize)`: a scratch framebuffer for screen effects.
   pub spare_buffer: (u32, u32),
   pub audio: Audio,
+  pub effects: Effects,
 }
 
 pub const VERSIONS: &[Version] = &[
@@ -61,6 +63,10 @@ pub const VERSIONS: &[Version] = &[
       num_studios: 0x805A_9B4C,
       num_voices: 0x805A_9B4D,
     },
+    effects: Effects::Statics {
+      current: 0x805A_8770,
+      effects: [0x805A_4B68, 0x805A_4D48, 0x805A_4DE4, 0x805A_4F38],
+    },
   },
   Version {
     id: "GM8E01_01",
@@ -80,6 +86,10 @@ pub const VERSIONS: &[Version] = &[
       studios: 0x8055_F440,
       num_studios: 0x805A_9D2C,
       num_voices: 0x805A_9D2D,
+    },
+    effects: Effects::Statics {
+      current: 0x805A_8950,
+      effects: [0x805A_4D48, 0x805A_4F28, 0x805A_4FC4, 0x805A_5118],
     },
   },
   Version {
@@ -101,6 +111,10 @@ pub const VERSIONS: &[Version] = &[
       num_studios: 0x805A_ABFC,
       num_voices: 0x805A_ABFD,
     },
+    effects: Effects::Statics {
+      current: 0x805A_9800,
+      effects: [0x805A_5BE8, 0x805A_5DC8, 0x805A_5E64, 0x805A_5FB8],
+    },
   },
   Version {
     id: "GM8E01_48",
@@ -120,6 +134,10 @@ pub const VERSIONS: &[Version] = &[
       studios: 0x8055_EF40,
       num_studios: 0x805A_982C,
       num_voices: 0x805A_982D,
+    },
+    effects: Effects::Statics {
+      current: 0x805A_8450,
+      effects: [0x805A_4848, 0x805A_4A28, 0x805A_4AC4, 0x805A_4C18],
     },
   },
   Version {
@@ -141,6 +159,10 @@ pub const VERSIONS: &[Version] = &[
       num_studios: 0x8046_BC8C,
       num_voices: 0x8046_BC8D,
     },
+    effects: Effects::Statics {
+      current: 0x8046_A848,
+      effects: [0x8046_6C08, 0x8046_6DE8, 0x8046_6E84, 0x8046_6FD8],
+    },
   },
   Version {
     id: "GM8J01_00",
@@ -160,6 +182,10 @@ pub const VERSIONS: &[Version] = &[
       studios: 0x8054_82C0,
       num_studios: 0x8059_2C24,
       num_voices: 0x8059_2C25,
+    },
+    effects: Effects::Statics {
+      current: 0x8059_1808,
+      effects: [0x8058_DBC8, 0x8058_DDA8, 0x8058_DE44, 0x8058_DF98],
     },
   },
   Version {
@@ -181,6 +207,7 @@ pub const VERSIONS: &[Version] = &[
       num_studios: 0x8041_A351,
       num_voices: 0x8041_A352,
     },
+    effects: Effects::Manager(0x8041_52DC),
   },
   Version {
     id: "G2MP01",
@@ -201,6 +228,7 @@ pub const VERSIONS: &[Version] = &[
       num_studios: 0x8041_B651,
       num_voices: 0x8041_B652,
     },
+    effects: Effects::Manager(0x8041_65BC),
   },
   Version {
     id: "G2MJ01",
@@ -221,6 +249,7 @@ pub const VERSIONS: &[Version] = &[
       num_studios: 0x8041_D3D1,
       num_voices: 0x8041_D3D2,
     },
+    effects: Effects::Manager(0x8041_833C),
   },
 ];
 
