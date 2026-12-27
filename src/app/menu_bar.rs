@@ -201,6 +201,12 @@ impl MenuBar<'_> {
       if ui.button("Reload Scripts").clicked() {
         self.results.menu_actions.push(MenuAction::ReloadScripts);
       }
+      ui.separator();
+      ui.label(concat!("Prime Watch 3 version ", env!("CARGO_PKG_VERSION")));
+      ui.hyperlink_to(
+        "Github Releases",
+        "https://github.com/MetroidPrimeModding/primewatch3/releases",
+      );
     });
   }
 
