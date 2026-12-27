@@ -445,6 +445,11 @@ impl WorldRenderer {
     self.obb_mesh_cache.clear();
     self.obb_instances.clear();
     self.position_trail.clear();
+    self.player = PlayerGhost::default();
+    self.player_ghosts = Default::default();
+    self.last_non_colliding = PlayerGhost::default();
+    self.last_known_non_colliding_pos = Vec3::ZERO;
+    self.player_diverged_frames = 0;
     self.igt = None;
     self.shot_ray = None;
     self.hovered_tri = None;

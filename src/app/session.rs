@@ -253,9 +253,9 @@ impl Session {
       }
     }
 
-    // While rewound or detached the last image shown stays.
-    if self.defs_loaded
-      && self.playback.is_none()
+    // While rewound or detached the last image shown stays. Frames are taken even without
+    // definitions: a change of game is only noticed in them, and reloads the definitions.
+    if self.playback.is_none()
       && let Some(reader) = &mut self.reader
     {
       reader.take_latest(&mut self.mem.data);
