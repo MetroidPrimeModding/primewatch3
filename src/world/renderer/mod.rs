@@ -416,8 +416,7 @@ impl WorldRenderer {
       .ball_camera_failsafe
       .then(|| self.predict_morphball_failsafe(ctx))
       .flatten();
-    let reposition_failsafe =
-      features.reposition_failsafe && self.settings.reposition_failsafe_enabled;
+    let reposition_failsafe = self.settings.reposition_failsafe_enabled;
     self.reposition_failsafe = reposition_failsafe
       .then(|| self.predict_reposition_failsafe(ctx, RepositionPrimSource::Live))
       .flatten();

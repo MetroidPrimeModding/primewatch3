@@ -73,6 +73,8 @@
 use glam::Vec3;
 
 use crate::ctx::Ctx;
+use crate::mem::area_utils::get_areas;
+use crate::mem::game_version::Game;
 use crate::mem::globals::get_state_manager;
 use crate::mem::math_utils::{read_transform_member, read_vec3_member};
 use crate::world::bvh::Aabb;
@@ -81,9 +83,14 @@ use crate::world::ray_trace::{MaterialFilter, Ray, raycast_world};
 
 /// `CActor`'s default material filter is `MakeIncludeExclude({Solid}, {0})`
 /// (`Runtime/World/CActor.cpp:37`) and the player never overrides it, so a
-/// triangle "collides" iff it carries the `Solid` bit.
-pub fn player_collision_filter(m: CMaterialList) -> bool {
-  m.contains(CMaterialList::SOLID)
+/// Prime 1 triangle "collides" iff it carries the `Solid` bit. Echoes treats all
+/// static geometry as implicitly `Solid` (`CMaterialFilter::WithImplicitMaterials`),
+/// so its triangles don't carry the bit and every one collides.
+pub fn player_collision_filter(game: Game, m: CMaterialList) -> bool {
+  match game {
+    Game::Prime1 => m.contains(CMaterialList::SOLID),
+    Game::Echoes => true,
+  }
 }
 
 // --- primitive-vs-triangle tests -------------------------------------------------
@@ -348,6 +355,7 @@ pub enum RepositionPrimSource {
 
 #[derive(Clone, Copy, Debug)]
 pub struct RepositionInputs {
+  pub game: Game,
   pub prim: RepositionPrim,
   /// `xf.origin` — player translation plus `primitiveOffset` (≈ translation).
   pub orig_origin: Vec3,
@@ -491,7 +499,7 @@ pub fn predict_reposition<'a>(
   meshes: impl IntoIterator<Item = &'a CollisionMesh> + Clone,
   area_aabbs: &[Aabb],
 ) -> RepositionPrediction {
-  let filter: MaterialFilter = &player_collision_filter;
+  let filter: MaterialFilter = &|m| player_collision_filter(inp.game, m);
   let center = inp.prim.center();
 
   let is_stuck = inp.prim.intersects_world(meshes.clone(), filter);
@@ -588,6 +596,22 @@ const MORPH_STATE_MORPHED: u32 = 1;
 /// sweep.
 const AABOX_EXPAND: f32 = 0.2;
 
+/// Where an escape may land. The game only takes destinations inside the next
+/// area's bounds; Prime 1 predictions accept any of `loaded`.
+fn destination_bounds(ctx: &Ctx, loaded: &[Aabb]) -> Option<Vec<Aabb>> {
+  if ctx.version.game() == Game::Prime1 {
+    return Some(loaded.to_vec());
+  }
+  let next = get_state_manager(ctx)?
+    .get_member(ctx, "nextAreaID")?
+    .read_u32(ctx)?;
+  let aabb = get_areas(ctx).get(next as usize)?.get_member(ctx, "aabb")?;
+  Some(vec![Aabb {
+    min: read_vec3_member(ctx, &aabb, "min")?,
+    max: read_vec3_member(ctx, &aabb, "max")?,
+  }])
+}
+
 /// Read the live player primitive + pose and run [`predict_reposition`].
 ///
 /// [`RepositionPrimSource::Live`]: unmorphed → the `0.2`-expanded collision
@@ -601,6 +625,7 @@ pub fn predict_reposition_from_live<'a>(
   prim_source: RepositionPrimSource,
 ) -> Option<RepositionPrediction> {
   let player = get_state_manager(ctx)?.get_member(ctx, "player")?;
+  let area_aabbs = &destination_bounds(ctx, area_aabbs)?;
 
   let player_pos = read_transform_member(ctx, &player, "transform")?
     .w_axis
@@ -650,6 +675,7 @@ pub fn predict_reposition_from_live<'a>(
   };
 
   let inputs = |prim| RepositionInputs {
+    game: ctx.version.game(),
     prim,
     orig_origin,
     player_pos,
@@ -777,11 +803,13 @@ mod tests {
 
   #[test]
   fn player_collision_filter_wants_solid() {
-    assert!(player_collision_filter(CMaterialList::SOLID));
-    assert!(!player_collision_filter(CMaterialList::FLOOR));
-    assert!(player_collision_filter(CMaterialList(
+    let prime = |m| player_collision_filter(Game::Prime1, m);
+    assert!(prime(CMaterialList::SOLID));
+    assert!(!prime(CMaterialList::FLOOR));
+    assert!(prime(CMaterialList(
       CMaterialList::SOLID.0 | CMaterialList::FLOOR.0
     )));
+    assert!(player_collision_filter(Game::Echoes, CMaterialList::FLOOR));
   }
 
   #[test]
@@ -799,6 +827,7 @@ mod tests {
   fn clear_box_is_not_stuck_and_barely_moves() {
     // Player box floating well above a floor.
     let inp = RepositionInputs {
+      game: Game::Prime1,
       prim: RepositionPrim::Aabox {
         world_min: Vec3::new(-0.5, -0.5, 10.0),
         world_max: Vec3::new(0.5, 0.5, 12.7),
@@ -824,6 +853,7 @@ mod tests {
   /// which this algorithm — in the game too — cannot ray-gate its way out of.
   fn box_clipping_wall_x0() -> RepositionInputs {
     RepositionInputs {
+      game: Game::Prime1,
       prim: RepositionPrim::Aabox {
         world_min: Vec3::new(-0.05, -0.5, -0.5),
         world_max: Vec3::new(0.35, 0.5, 0.5),
@@ -845,7 +875,7 @@ mod tests {
       meshes.iter(),
       Vec3::new(-0.05, -0.5, -0.5) + v,
       Vec3::new(0.35, 0.5, 0.5) + v,
-      &player_collision_filter,
+      &|m| player_collision_filter(Game::Prime1, m),
     ));
     assert_eq!(p.resulting_pos, Some(inp.player_pos + v));
   }
@@ -889,6 +919,7 @@ mod tests {
   #[test]
   fn only_escape_is_through_the_wall_seam() {
     let inp = RepositionInputs {
+      game: Game::Prime1,
       prim: RepositionPrim::Aabox {
         world_min: Vec3::new(-0.35, -0.3, -0.3),
         world_max: Vec3::new(0.25, 0.3, 0.3),
@@ -923,6 +954,7 @@ mod tests {
   #[test]
   fn out_of_area_candidates_are_never_selected() {
     let inp = RepositionInputs {
+      game: Game::Prime1,
       prim: RepositionPrim::Aabox {
         world_min: Vec3::new(-0.5, -0.5, -0.2),
         world_max: Vec3::new(0.5, 0.5, 0.2),
@@ -996,8 +1028,12 @@ mod tests {
     use crate::mem::game_memory::GameMemory;
     use crate::world::collision_mesh::load_mesh;
 
-    let path = std::env::var("PRIMEWATCH_MEM1_RAW")
-      .unwrap_or_else(|_| format!("{}/captures/prime1/GM8E01_00/mem1.raw", env!("CARGO_MANIFEST_DIR")));
+    let path = std::env::var("PRIMEWATCH_MEM1_RAW").unwrap_or_else(|_| {
+      format!(
+        "{}/captures/prime1/GM8E01_00/mem1.raw",
+        env!("CARGO_MANIFEST_DIR")
+      )
+    });
     if !std::path::Path::new(&path).exists() {
       eprintln!("skipping: {path} not found");
       return;
@@ -1054,6 +1090,71 @@ mod tests {
           p.selected_vec,
           p.seam_leak_vec,
         ),
+      }
+    }
+  }
+
+  /// The frame before morphing into a ball against a wall sent the player out of
+  /// bounds, on the first of the game's two stuck ticks.
+  #[test]
+  fn echoes_predicts_the_recorded_out_of_bounds_reposition() {
+    use crate::test_support::{load_defs_for, load_mem1_echoes_room};
+    use crate::world::collision_mesh::load_mesh;
+
+    let Some(mem) = load_mem1_echoes_room("morph_sw_before") else {
+      return;
+    };
+    let structs = load_defs_for(GameVersion::EchoesNtscU);
+    let ctx = Ctx::new(&structs, &mem, GameVersion::EchoesNtscU);
+    let meshes: Vec<CollisionMesh> = get_areas(&ctx)
+      .iter()
+      .filter_map(|a| load_mesh(&ctx, a))
+      .collect();
+    let pred = predict_reposition_from_live(&ctx, meshes.iter(), &[], RepositionPrimSource::Live)
+      .expect("prediction");
+    assert!(pred.is_stuck);
+    let moved = pred
+      .selected_vec
+      .or(pred.seam_leak_vec)
+      .expect("a destination");
+    println!("{:?} {moved:?}", pred.outcome());
+    assert!(
+      moved.distance(Vec3::new(1.58, 0.0, -1.58)) < 0.001,
+      "{moved:?}"
+    );
+  }
+
+  #[test]
+  fn echoes_predictions_read_every_dump() {
+    use crate::test_support::{load_defs_for, load_mem1_echoes_room};
+    use crate::world::collision_mesh::load_mesh;
+
+    let structs = load_defs_for(GameVersion::EchoesNtscU);
+    for entry in std::fs::read_dir("captures/echoes/G2ME01")
+      .into_iter()
+      .flatten()
+    {
+      let path = entry.unwrap().path();
+      let name = path.file_stem().unwrap().to_string_lossy().into_owned();
+      let Some(mem) = name.strip_prefix("mem1_").and_then(load_mem1_echoes_room) else {
+        continue;
+      };
+      let ctx = Ctx::new(&structs, &mem, GameVersion::EchoesNtscU);
+      let meshes: Vec<CollisionMesh> = get_areas(&ctx)
+        .iter()
+        .filter_map(|a| load_mesh(&ctx, a))
+        .collect();
+      let areas: Vec<Aabb> = meshes
+        .iter()
+        .map(|m| Aabb {
+          min: m.min,
+          max: m.max,
+        })
+        .collect();
+      for source in [RepositionPrimSource::Live, RepositionPrimSource::MorphBall] {
+        let pred = predict_reposition_from_live(&ctx, meshes.iter(), &areas, source)
+          .unwrap_or_else(|| panic!("{name}: a read failed"));
+        println!("{name} {source:?}: {:?} {:?}", pred.outcome(), pred.prim);
       }
     }
   }

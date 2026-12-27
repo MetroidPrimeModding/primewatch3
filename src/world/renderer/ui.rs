@@ -39,6 +39,15 @@ fn left_clipped_label(ui: &mut egui::Ui, text: String, max_width: f32) {
   }
 }
 
+/// `ui.separator()` for an auto-sized window. A separator claims all the width on offer, which
+/// keeps the window as wide as it has ever been; this only spans what is already there.
+fn divider(ui: &mut egui::Ui) {
+  let size = egui::vec2(ui.min_rect().width(), 6.0);
+  let (rect, _) = ui.allocate_exact_size(size, egui::Sense::hover());
+  let stroke = ui.visuals().widgets.noninteractive.bg_stroke;
+  ui.painter().hline(rect.x_range(), rect.center().y, stroke);
+}
+
 impl WorldRenderer {
   /// The "WorldStatus" area/loading table.
   pub fn render_status_windows(&self, ctx: &Ctx, ui: &mut egui::Ui, exact: bool) {
@@ -167,7 +176,7 @@ impl WorldRenderer {
     // Hovered collision triangle (mouse pick). Only shown while the Overlays-menu
     // toggle is on.
     if self.settings.tri_picker_enabled {
-      ui.separator();
+      divider(ui);
       match &self.hovered_tri {
         Some(h) => {
           ui.label(format!("hover tri #{}", h.tri_index));
@@ -190,7 +199,7 @@ impl WorldRenderer {
     if let Some(p) = &self.morphball_failsafe
       && (p.would_trigger || p.facing_uncertain)
     {
-      ui.separator();
+      divider(ui);
       if p.would_trigger {
         ui.label("Instant unmorph likely");
       }
@@ -201,7 +210,7 @@ impl WorldRenderer {
 
     // Collision reposition failsafe
     if let Some(rf) = &self.reposition_failsafe {
-      ui.separator();
+      divider(ui);
       ui.label(if rf.is_stuck {
         "Reposition: player stuck"
       } else {
@@ -223,7 +232,7 @@ impl WorldRenderer {
 
     // "What if I morphed here" — only computed while unmorphed.
     if let Some(rf) = &self.reposition_failsafe_morph {
-      ui.separator();
+      divider(ui);
       match rf.outcome() {
         RepositionOutcome::Clear => {
           ui.label("If morphed here: ball clear");

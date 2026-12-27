@@ -110,19 +110,15 @@ impl MenuBar<'_> {
   }
 
   fn overlays_menu(&mut self, ui: &mut egui::Ui) {
-    let features = self.session.version.game().features();
     ui.menu_button("Overlays", |ui| {
       self.world.render_world_object_menus(ui);
       ui.checkbox(
         &mut self.world.settings.tri_picker_enabled,
         "Collision triangle picker",
       );
-      ui.add_enabled(
-        features.reposition_failsafe,
-        egui::Checkbox::new(
-          &mut self.world.settings.reposition_failsafe_enabled,
-          "Collision reposition failsafe",
-        ),
+      ui.checkbox(
+        &mut self.world.settings.reposition_failsafe_enabled,
+        "Collision reposition failsafe",
       );
       ui.separator();
       ui.menu_button("Position trail (30s)", |ui| {

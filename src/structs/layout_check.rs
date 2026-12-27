@@ -522,7 +522,11 @@ fn every_game_has_the_members_shared_code_reads() {
       &["itemType", "amount", "capacity", "lifeTime", "curTime"],
     ),
     ("CScriptPlatform", &["treeGroup"]),
-    ("CPlayer", &["gun"]),
+    (
+      "CPlayer",
+      &["gun", "morphBall", "primitiveOffset", "morphState"],
+    ),
+    ("CMorphBall", &["collisionSphere"]),
     (
       "CPlayerGun",
       &[

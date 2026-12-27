@@ -9,6 +9,7 @@ struct CPlayer: CPhysicsActor {
     EPlayerCameraState cameraState = mCameraState
     EPlayerMorphBallState morphState = mMorphBallState
     *CPlayerGun gun = mGun
+    *CMorphBall morphBall = mMorphBall
     EPlayerMorphBallState spawnedMorphBallState = mSpawnedMorphBallState
     f32 fallingTime = mFallingTime
     EPlayerOrbitState orbitState = mOrbitState
