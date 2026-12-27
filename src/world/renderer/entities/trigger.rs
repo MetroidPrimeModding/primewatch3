@@ -22,6 +22,8 @@ pub fn trigger_flags(ctx: &Ctx, entity: &GameInstance) -> u32 {
   }
 }
 
+// DetectPlayer1 to 4 (0x800 to 0x4000) are left out on purpose: they only limit which
+// multiplayer teams can set a trigger off, and most triggers have them, cameras' included.
 fn echoes_to_prime1_flags(flags: u32) -> u32 {
   const MORPHED: u32 = 0x2;
   const UNMORPHED: u32 = 0x4;
