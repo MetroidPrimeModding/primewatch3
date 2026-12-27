@@ -1,0 +1,11 @@
+struct CPlayerGunBase: CEntity {
+    CTransform assistAimXf = mAssistAimXf
+}
+
+struct CPlayerGun: CPlayerGunBase {
+    CTransform gunWorldXf = mGunWorldXf
+    CTransform beamLocalXf = mBeamLocalXf
+    CTransform elbowWorldXf = mElbowWorldXf
+    f32 gunStrikeCoolTimer = mGunStrikeCooldownTimer
+    bool pointBlankWorldSurface = mPointBlankWorldSurface
+}

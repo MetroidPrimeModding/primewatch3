@@ -153,10 +153,7 @@ impl MenuBar<'_> {
           "Player-relative components",
         );
       });
-      ui.add_enabled(
-        features.shot_path,
-        egui::Checkbox::new(&mut self.world.settings.shot_path_enabled, "Beam shot path"),
-      );
+      ui.checkbox(&mut self.world.settings.shot_path_enabled, "Beam shot path");
       ui.menu_button("Loading status", |ui| {
         let display = &mut self.world.settings.resource_name_display;
         ui.radio_value(display, ResourceNameDisplay::Disabled, "Disabled");

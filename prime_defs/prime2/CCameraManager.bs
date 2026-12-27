@@ -2,4 +2,9 @@ struct CCameraManager {
     i16 curCameraId = mCurCameraId
     *CFirstPersonCamera fpCamera = mFpCamera
     *CBallCamera ballCamera = mBallCamera
+    *CCameraShakerManager shakerManager = mCameraShakeManager
+}
+
+struct CCameraShakerManager {
+    CVector3f translation = mTranslation
 }

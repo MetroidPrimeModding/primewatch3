@@ -18,7 +18,6 @@ pub enum Game {
 pub struct GameFeatures {
   pub ball_camera_failsafe: bool,
   pub reposition_failsafe: bool,
-  pub shot_path: bool,
   pub trace: bool,
 }
 
@@ -46,7 +45,6 @@ impl Game {
     GameFeatures {
       ball_camera_failsafe: prime1,
       reposition_failsafe: prime1,
-      shot_path: prime1,
       trace: prime1,
     }
   }

@@ -8,6 +8,7 @@ struct CPlayer: CPhysicsActor {
     CAABB fpBounds = mFpBounds
     EPlayerCameraState cameraState = mCameraState
     EPlayerMorphBallState morphState = mMorphBallState
+    *CPlayerGun gun = mGun
     EPlayerMorphBallState spawnedMorphBallState = mSpawnedMorphBallState
     f32 fallingTime = mFallingTime
     EPlayerOrbitState orbitState = mOrbitState

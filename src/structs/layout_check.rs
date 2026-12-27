@@ -522,6 +522,18 @@ fn every_game_has_the_members_shared_code_reads() {
       &["itemType", "amount", "capacity", "lifeTime", "curTime"],
     ),
     ("CScriptPlatform", &["treeGroup"]),
+    ("CPlayer", &["gun"]),
+    (
+      "CPlayerGun",
+      &[
+        "gunWorldXf",
+        "beamLocalXf",
+        "elbowWorldXf",
+        "assistAimXf",
+        "pointBlankWorldSurface",
+        "gunStrikeCoolTimer",
+      ],
+    ),
     ("CGameGlobalObjects", &["gameResFactory"]),
     ("CResFactory", &["loadList"]),
     ("SLoadingData", &["tag", "resLen"]),

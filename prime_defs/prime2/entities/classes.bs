@@ -4,7 +4,6 @@
 // CEntity
 struct CGrappleArm: CEntity {}
 struct CPlayerBodyController: CEntity {}
-struct CPlayerGunBase: CEntity {}
 struct CScriptActorKeyframe: CEntity {}
 struct CScriptActorRotate: CEntity {}
 struct CScriptAdvancedCounter: CEntity {}
@@ -46,9 +45,6 @@ struct CScriptTeamAiMgr: CEntity {}
 struct CScriptTimeKeyframe: CEntity {}
 struct CScriptTimer: CEntity {}
 struct CScriptWorldTeleporter: CEntity {}
-
-// CPlayerGunBase
-struct CPlayerGun: CPlayerGunBase {}
 
 // CScriptGuiWidget
 struct CScriptGuiMenu: CScriptGuiWidget {}
