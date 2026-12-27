@@ -1,0 +1,3 @@
+struct CIngSnatchingSwarm: CActor {
+    rstl::optional_object<CAABB> touchBounds = mTouchBounds
+}

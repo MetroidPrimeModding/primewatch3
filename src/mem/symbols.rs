@@ -1,6 +1,7 @@
-//! Per-revision symbol addresses, generated from prime-decomp's `symbols.txt` by
+//! Per-revision symbol addresses, generated from the decomps' `symbols.txt` by
 //! `tools/gen_decomp_data.sh` into
-//! `prime_defs/symbols/<VERSION>.txt`, and loaded with the `.bs` files.
+//! `prime_defs/symbols/<VERSION>.txt`, and loaded with the `.bs` files. Echoes also has
+//! `<VERSION>.modules.txt`, for its REL modules.
 //!
 //! Only the matching decomp's addresses are used: a `-g` build moves code and data.
 
@@ -15,6 +16,24 @@ pub struct SymbolTable {
   by_name: HashMap<String, Option<u32>>,
   /// `__vt__<mangled class>` symbols, keyed by address, as demangled class names.
   vtable_classes: HashMap<u32, String>,
+  /// Keyed by module ID.
+  modules: HashMap<u32, ModuleSymbols>,
+}
+
+#[derive(Debug)]
+pub struct ModuleSymbols {
+  pub name: String,
+  /// Class names keyed by section index and offset within that section.
+  vtable_classes: HashMap<(u32, u32), String>,
+}
+
+impl ModuleSymbols {
+  pub fn vtable_class(&self, section: u32, offset: u32) -> Option<&str> {
+    self
+      .vtable_classes
+      .get(&(section, offset))
+      .map(String::as_str)
+  }
 }
 
 impl SymbolTable {
@@ -24,13 +43,19 @@ impl SymbolTable {
     if !path.is_file() {
       return Ok(None);
     }
-    let text = std::fs::read_to_string(&path).map_err(|e| format!("{}: {e}", path.display()))?;
-    Self::parse(&text)
-      .map(Some)
-      .map_err(|e| format!("{}: {e}", path.display()))
+    let read =
+      |path: &Path| std::fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()));
+    let mut table = Self::parse(&read(&path)?).map_err(|e| format!("{}: {e}", path.display()))?;
+    let path = path.with_extension("modules.txt");
+    if path.is_file() {
+      table
+        .parse_modules(&read(&path)?)
+        .map_err(|e| format!("{}: {e}", path.display()))?;
+    }
+    Ok(Some(table))
   }
 
-  fn parse(text: &str) -> Result<SymbolTable, String> {
+  pub fn parse(text: &str) -> Result<SymbolTable, String> {
     let mut by_name = HashMap::new();
     let mut vtable_classes = HashMap::new();
     for line in text.lines().filter(|l| !l.starts_with('#')) {
@@ -48,7 +73,42 @@ impl SymbolTable {
     Ok(SymbolTable {
       by_name,
       vtable_classes,
+      modules: HashMap::new(),
     })
+  }
+
+  /// Lines of `<module ID> <module name> [<section index> 0x<offset> <symbol>]`.
+  pub fn parse_modules(&mut self, text: &str) -> Result<(), String> {
+    for line in text.lines().filter(|l| !l.starts_with('#')) {
+      let bad_line = || format!("bad line `{line}`");
+      let mut fields = line.split(' ');
+      let id = fields
+        .next()
+        .and_then(|f| f.parse().ok())
+        .ok_or_else(bad_line)?;
+      let name = fields.next().ok_or_else(bad_line)?;
+      let module = self.modules.entry(id).or_insert_with(|| ModuleSymbols {
+        name: name.to_string(),
+        vtable_classes: HashMap::new(),
+      });
+      let Some(section) = fields.next() else {
+        continue;
+      };
+      let section = section.parse().map_err(|_| bad_line())?;
+      let offset = fields
+        .next()
+        .and_then(|f| u32::from_str_radix(f.trim_start_matches("0x"), 16).ok())
+        .ok_or_else(bad_line)?;
+      let symbol = fields.next().ok_or_else(bad_line)?;
+      if let Some(class) = symbol.strip_prefix("__vt__").and_then(demangle_class) {
+        module.vtable_classes.insert((section, offset), class);
+      }
+    }
+    Ok(())
+  }
+
+  pub fn module(&self, id: u32) -> Option<&ModuleSymbols> {
+    self.modules.get(&id)
   }
 
   pub fn address(&self, name: &str) -> Option<u32> {
@@ -93,6 +153,7 @@ pub fn symbols_path(defs_dir: &Path, version: GameVersion) -> PathBuf {
 #[cfg(test)]
 mod tests {
   use super::*;
+  use crate::mem::game_version::Game;
 
   fn load(version: GameVersion) -> Option<SymbolTable> {
     let defs_dir = Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/prime_defs"));
@@ -124,12 +185,34 @@ mod tests {
         "sMainSpace",
         "sAllocSpace$CStateManager",
         "gpMemoryCard",
-        "gpTweakPlayer",
+        "gpGameState",
       ] {
         assert!(symbols.address(name).is_some(), "{v}: {name}");
       }
+      let has_tweaks = symbols.address("gpTweakPlayer").is_some();
+      assert_eq!(has_tweaks, v.game() == Game::Prime1, "{v}");
     }
-    assert!(load(GameVersion::NtscU0_00).is_some());
+    for game in Game::ALL {
+      assert!(load(game.default_version()).is_some());
+    }
+  }
+
+  #[cfg(any(target_os = "linux", windows))]
+  #[test]
+  fn frame_sync_uses_each_revisions_frame_counter() {
+    use dolphin_capture::versions::VERSIONS;
+    for v in GameVersion::ALL {
+      let Some(symbols) = load(v) else {
+        continue;
+      };
+      let synced = VERSIONS.iter().find(|s| s.id == v.id());
+      let synced = synced.unwrap_or_else(|| panic!("no frame sync for {v}"));
+      assert_eq!(
+        Some(synced.frame_counter),
+        symbols.address("mFrameCounter__9CGraphics"),
+        "{v}"
+      );
+    }
   }
 
   /// Addresses PrimeWatch hardcoded before it read them from the decomp.

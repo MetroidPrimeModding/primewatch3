@@ -1,0 +1,3 @@
+struct CAIMannedTurret: CAi {
+    *IGenericFSMState stateMachine = mStateMachineState
+}

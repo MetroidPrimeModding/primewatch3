@@ -1,0 +1,8 @@
+struct rstl::rc_ptr<T> {
+    *rstl::CRefData<T> ref
+}
+
+struct rstl::CRefData<T> {
+  *T value
+  u32 refCount
+}

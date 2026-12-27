@@ -1,0 +1,3 @@
+struct CMorphBall {
+    CCollidableSphere collisionSphere = mCollisionSphere
+}

@@ -1,0 +1,12 @@
+struct CScriptSafeZone: CScriptTriggerEllipsoid {
+    // Fraction of `scale` the zone currently covers, as it grows and shrinks.
+    f32 activation = mActivation
+    CScriptSafeZone::EZoneType zoneType = mZoneType
+}
+
+// Shooting a zone with the light beam makes it `Hurtful`. The game treats `Echo` as hurtful too.
+enum CScriptSafeZone::EZoneType {
+    Normal,
+    Hurtful,
+    Echo
+}

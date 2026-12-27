@@ -1,13 +1,5 @@
-// Inlined `CCollidableAABox`: `CCollisionPrimitive` base (vtable 0x0,
-// `x8_material` at 0x8) plus the local `CAABB` at 0x10.
-struct CAABBPrimitive {
-    decomp CCollidableAABox
-    u64 material = mMaterial
-    CAABB aabb = mAabb
-}
-
-// `EMaterialTypes` — bit index into the `CMaterialList` u64 mask
-// (`material & (1 << Solid)` tests membership).
+// Bit index into the `CMaterialList` u64 mask. Not Prime 1's numbering: `Solid`,
+// `NoPlatformCollision` and `ProjectilePassthrough` moved, and several surfaces differ.
 enum EMaterialTypes {
     NoStepLogic = 0,
     Stone = 1,
@@ -18,23 +10,23 @@ enum EMaterialTypes {
     MetalGrating = 6,
     Phazon = 7,
     Dirt = 8,
-    Lava = 9,
-    LavaStone = 10,
+    Unknown9 = 9,
+    Unknown10 = 10,
     Snow = 11,
-    MudSlow = 12,
+    Fabric = 12,
     HalfPipe = 13,
-    Mud = 14,
-    Glass = 15,
+    Plastic = 14,
+    Wire = 15,
     Shield = 16,
     Sand = 17,
-    ProjectilePassthrough = 18,
-    Solid = 19,
-    NoPlatformCollision = 20,
+    Unknown18 = 18,
+    Web = 19,
+    ProjectilePassthrough = 20,
     CameraPassthrough = 21,
     Wood = 22,
     Organic = 23,
     NoEdgeCollision = 24,
-    RedundantEdgeOrFlippedTri = 25,
+    Rubber = 25,
     SeeThrough = 26,
     ScanPassthrough = 27,
     AIPassthrough = 28,
@@ -68,5 +60,9 @@ enum EMaterialTypes {
     ExcludeFromLineOfSightTest = 56,
     ExcludeFromRadar = 57,
     NoPlayerCollision = 58,
-    SixtyThree = 63
+    Solid = 59,
+    NoPlatformCollision = 60,
+    Unknown61 = 61,
+    Unknown62 = 62,
+    SeekerTarget = 63
 }

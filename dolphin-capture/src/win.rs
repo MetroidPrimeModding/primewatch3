@@ -270,7 +270,7 @@ struct Arena {
 }
 
 impl Arena {
-  /// With `counter: None` the counter comes from the detected Prime 1 revision.
+  /// With `counter: None` the counter comes from the detected game revision.
   ///
   /// Dolphin also maps a zeroed 32 MiB fake-VMEM view that looks like RAM by size alone, so
   /// views are accepted only if the header and counter pages match a view that holds a
@@ -298,7 +298,7 @@ impl Arena {
       Some(c) => c,
       None => version
         .map(|v| v.frame_counter)
-        .ok_or_else(|| io::Error::other("Prime 1 revision not detected (is the game loaded?)"))?,
+        .ok_or_else(|| io::Error::other("game revision not detected (is the game loaded?)"))?,
     };
     let counter_off = (counter & 0x7FFF_FFFF) as usize;
     if counter_off + 4 > MEM1_SIZE || !counter_off.is_multiple_of(4) {
@@ -449,7 +449,7 @@ impl WatchpointDriver {
     &self.targets
   }
 
-  /// The Prime 1 revision detected from memory at attach time, if recognised.
+  /// The game revision detected from memory at attach time, if recognised.
   pub fn version(&self) -> Option<&'static crate::versions::Version> {
     self.version
   }

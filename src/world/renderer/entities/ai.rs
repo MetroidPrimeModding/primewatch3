@@ -20,8 +20,7 @@ impl WorldRenderer {
       self.add_text_overlay(screen, format!("{health:.1}"));
     }
 
-    if entity.extends_class(ctx, "CPatterned")
-      && let Some(screen) = self.screenspace_pos_for_physics_actor(ctx, entity)
+    if let Some(screen) = self.screenspace_pos_for_physics_actor(ctx, entity)
       && let Some(state) = patterned_state_name(ctx, entity)
     {
       self.add_text_overlay(Vec2::new(screen.x, screen.y - OVERLAY_LINE_HEIGHT), state);

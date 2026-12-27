@@ -77,6 +77,11 @@ mod tests {
       assert_eq!(get_main(&pal).unwrap().address, 0x803DF440);
     }
 
+    let echoes_structs = symbols_only(GameVersion::EchoesNtscU);
+    let echoes = Ctx::new(&echoes_structs, &mem, GameVersion::EchoesNtscU);
+    assert_eq!(get_state_manager(&echoes).unwrap().address, 0x803DB6E0);
+    assert!(get_tweak_player(&echoes).is_none());
+
     let wii_structs = symbols_only(GameVersion::TrilogyNtsc);
     let wii = Ctx::new(&wii_structs, &mem, GameVersion::TrilogyNtsc);
     assert!(get_state_manager(&wii).is_none());

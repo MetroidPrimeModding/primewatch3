@@ -1,0 +1,3 @@
+struct CGunTurretBase: CPatterned {
+    CAABBPrimitive collisionAABox = mCollisionPrimitive
+}

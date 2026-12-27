@@ -42,6 +42,22 @@ pub fn get_areas(ctx: &Ctx) -> Vec<GameInstance> {
   result
 }
 
+/// Whether `area` is fully loaded, so its `postConstructed` data can be read. Prime 1 has a
+/// flag for it; in Echoes it's the last [`EPhase`](../../prime_defs/prime2/CGameArea.bs), and
+/// `postConstructed` isn't null for a while before that.
+pub fn area_is_loaded(ctx: &Ctx, area: &GameInstance) -> Option<bool> {
+  if let Some(flag) = area.get_member(ctx, "isPostConstructed") {
+    return flag.read_bool(ctx);
+  }
+  let loaded = *ctx
+    .structs
+    .get_enum_by_name("EPhase")?
+    .values
+    .get_by_left("Loaded")?;
+  let phase = area.get_member(ctx, "phase")?.read_u32(ctx)?;
+  Some(i64::from(phase) == loaded)
+}
+
 #[cfg(test)]
 mod tests {
   use super::*;

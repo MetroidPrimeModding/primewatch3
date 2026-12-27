@@ -1,0 +1,60 @@
+struct CWeapon: CActor {
+    EWeaponType weaponType = mWeaponType
+    u16 owner = mOwnerId
+}
+
+struct CBomb: CWeapon {
+    f32 fuseTime = mFuseTime
+}
+
+struct CPowerBomb: CWeapon {
+    f32 curTime = mBombTime
+    f32 curRadius = mCurRadius
+    f32 radiusIncrement = mRadiusIncrement
+}
+
+struct CGameProjectile: CWeapon {
+    bool projectileActive = mActive
+    f32 projExtent = mProjExtent
+    CProjectileWeapon projectile = mProjectile
+    CVector3f previousPos = mPreviousPos
+}
+
+struct CProjectileWeapon {
+    CTransform localToWorldXf = mLocalToWorldXf
+    CTransform localXf = mLocalXf
+    CVector3f worldOffset = mWorldOffset
+    CVector3f localOffset = mLocalOffset
+    CVector3f projOffset = mProjOffset
+    CVector3f scale = mScale
+    CVector3f localOffset2 = mLocalOffset2
+    CVector3f velocity = mVelocity
+    CVector3f gravity = mGravity
+    i32 lifetime = mLifetime
+    f64 curTime = mCurTime
+}
+
+enum EWeaponType {
+    None = -1,
+    Power = 0,
+    Dark = 1,
+    Light = 2,
+    Annihilator = 3,
+    Bomb = 4,
+    PowerBomb = 5,
+    Missile = 6,
+    BoostBall = 7,
+    CannonBall = 8,
+    ScrewAttack = 9,
+    Phazon = 10,
+    AI = 11,
+    PoisonWater1 = 12,
+    PoisonWater2 = 13,
+    Lava = 14,
+    Heat = 15,
+    Unused1 = 16,
+    AreaDark = 17,
+    AreaLight = 18,
+    Unstoppable = 19,
+    SafeZone = 20
+}

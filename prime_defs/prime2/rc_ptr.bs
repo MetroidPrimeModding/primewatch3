@@ -1,0 +1,6 @@
+// GameCube Echoes (`RSTL_RC_PTR_PRIVATE_COUNT`): the object and its count are separate
+// pointers, with no `CRefData` between them as in Prime 1.
+struct rstl::rc_ptr<T> {
+    *T value 0x0
+    *i32 refCount 0x4
+}

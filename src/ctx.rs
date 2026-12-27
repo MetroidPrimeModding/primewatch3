@@ -6,7 +6,7 @@ use crate::structs::prime_structs::GameStructs;
 /// Explicit traversal context for the live-handle layer (`GameInstance`).
 ///
 /// `Ctx` bundles the schema registry and the `GameMemory` snapshot so a live
-/// traversal (`a.member(ctx, "b").member(ctx, "c").read_u32(ctx)`) carries a
+/// traversal (`a.get_member(ctx, "b")?.read_u32(ctx)`) carries a
 /// single argument.
 ///
 /// `version` is the revision being read: detected from memory, or the user's override.
@@ -37,13 +37,9 @@ impl<'a> Ctx<'a> {
     self.symbols()?.address(name)
   }
 
-  pub fn vtable_class(&self, vtable: u32) -> Option<&'a str> {
-    self.symbols()?.vtable_class(vtable)
-  }
-
   /// `None` while `structs` is still loaded for another revision (the app relinks the
   /// frame `version` changes), so no address is ever read with the wrong revision's table.
-  fn symbols(&self) -> Option<&'a SymbolTable> {
+  pub fn symbols(&self) -> Option<&'a SymbolTable> {
     if self.structs.version != self.version {
       return None;
     }

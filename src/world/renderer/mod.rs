@@ -36,6 +36,7 @@ use crate::gl::mesh::DynamicMesh;
 use crate::gl::shader::WorldPipelines;
 use crate::gl::{WORLD_COLOR_FORMAT, WORLD_DEPTH_FORMAT};
 use crate::mem::game_object_utils::TUniqueID;
+use crate::mem::game_version::Game;
 use crate::mem::resource_names::ResourceNames;
 use crate::structs::prime_structs::GameInstance;
 use crate::world::ball_camera_failsafe::{FailsafePrediction, predict_failsafe_from_live};
@@ -218,6 +219,8 @@ pub struct WorldRenderer {
   /// set for evicting `obb_instances` (and transitively `obb_mesh_cache`).
   obb_hulls_seen: HashSet<(u32, &'static str)>,
   resource_names: ResourceNames,
+  /// The game the world was last read from.
+  game: Game,
 }
 
 impl WorldRenderer {
@@ -282,6 +285,7 @@ impl WorldRenderer {
       obb_gpu_hull_cache: HashMap::new(),
       obb_hulls_seen: HashSet::new(),
       resource_names: ResourceNames::load_or_empty(),
+      game: Game::default(),
     }
   }
 
@@ -391,6 +395,12 @@ impl WorldRenderer {
     highlighted: &HashSet<u16>,
   ) {
     self.clear_text_overlays();
+    let game = ctx.version.game();
+    if self.game != game {
+      self.game = game;
+      self.clear_world();
+    }
+    let features = game.features();
     self.update_areas(ctx);
     self.move_camera(input);
     self.read_live_state(ctx);
@@ -402,24 +412,50 @@ impl WorldRenderer {
       None
     };
     self.queue_screen_overlays();
-    self.morphball_failsafe = self.predict_morphball_failsafe(ctx);
-    self.reposition_failsafe = self
-      .settings
-      .reposition_failsafe_enabled
+    self.morphball_failsafe = features
+      .ball_camera_failsafe
+      .then(|| self.predict_morphball_failsafe(ctx))
+      .flatten();
+    let reposition_failsafe = self.settings.reposition_failsafe_enabled;
+    self.reposition_failsafe = reposition_failsafe
       .then(|| self.predict_reposition_failsafe(ctx, RepositionPrimSource::Live))
       .flatten();
-    self.reposition_failsafe_morph = (self.settings.reposition_failsafe_enabled
-      && !self.player.is_morphed)
+    self.reposition_failsafe_morph = (reposition_failsafe && !self.player.is_morphed)
       .then(|| self.predict_reposition_failsafe(ctx, RepositionPrimSource::MorphBall))
       .flatten();
 
+    self.clear_render_buffers();
+    self.draw_line_overlays();
+    self.render_entities(ctx, objects, highlighted);
+    self.draw_player_ghosts();
+  }
+
+  fn clear_render_buffers(&mut self) {
     self.render_buff.clear();
     self.translucent_render_buff.clear();
     self.player_render_buff.clear();
     self.player_translucent_render_buff.clear();
-    self.draw_line_overlays();
-    self.render_entities(ctx, objects, highlighted);
-    self.draw_player_ghosts();
+  }
+
+  /// Drops everything read from the last game's world, for when another game replaces it.
+  fn clear_world(&mut self) {
+    self.clear_render_buffers();
+    self.mesh_by_mrea.clear();
+    self.gpu_mesh_by_mrea.clear();
+    self.obb_mesh_cache.clear();
+    self.obb_instances.clear();
+    self.position_trail.clear();
+    self.player = PlayerGhost::default();
+    self.player_ghosts = Default::default();
+    self.last_non_colliding = PlayerGhost::default();
+    self.last_known_non_colliding_pos = Vec3::ZERO;
+    self.player_diverged_frames = 0;
+    self.igt = None;
+    self.shot_ray = None;
+    self.hovered_tri = None;
+    self.morphball_failsafe = None;
+    self.reposition_failsafe = None;
+    self.reposition_failsafe_morph = None;
   }
 
   /// Applies a mode switch made since the last frame, then the mouse and key input.

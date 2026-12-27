@@ -1,7 +1,8 @@
-//! Prime 1 revisions and where each keeps `CGraphics::mFrameCounter`, the once-per-rendered-
+//! Prime 1 and Echoes revisions and where each keeps `CGraphics::mFrameCounter`, the once-per-rendered-
 //! frame trigger (incremented at the end of `CGraphics::EndScene`; static, never resets).
 //!
-//! Addresses come from `prime-decomp/config/<id>/symbols.txt`.
+//! Addresses come from `config/<id>/symbols.txt` in `prime-decomp` and
+//! `echoes-decomp`.
 
 pub struct Version {
   pub id: &'static str,
@@ -14,7 +15,8 @@ pub struct Version {
   /// `(address, size)` of transient render scratch that the game rewrites every frame: the
   /// GX command FIFO (`sGraphicsFifo`) and `Skinning::sStaticSkinningData`. Together they are
   /// about 70% of all changed bytes in a typical recording and are of no use for inspecting
-  /// game state. Empty for PAL, whose buffers are heap-allocated rather than static.
+  /// game state. Empty for Prime 1 PAL and Echoes, whose buffers are heap-allocated
+  /// rather than static.
   pub render_buffers: &'static [(u32, u32)],
 }
 
@@ -66,6 +68,30 @@ pub const VERSIONS: &[Version] = &[
     frame_counter: 0x8059_2480,
     build_info: None,
     render_buffers: &[(0x803E03E0, 0x60000), (0x804A9020, 0x80000)],
+  },
+  Version {
+    id: "G2ME01",
+    game_id: b"G2ME01",
+    revision: 0,
+    frame_counter: 0x8041_9988,
+    build_info: Some(0x803A_C3B0),
+    render_buffers: &[],
+  },
+  Version {
+    id: "G2MP01",
+    game_id: b"G2MP01",
+    revision: 0,
+    frame_counter: 0x8041_AC70,
+    build_info: Some(0x803A_D710),
+    render_buffers: &[],
+  },
+  Version {
+    id: "G2MJ01",
+    game_id: b"G2MJ01",
+    revision: 0,
+    frame_counter: 0x8041_CA08,
+    build_info: Some(0x803A_F944),
+    render_buffers: &[],
   },
 ];
 

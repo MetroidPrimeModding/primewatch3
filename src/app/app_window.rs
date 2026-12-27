@@ -497,6 +497,8 @@ impl AppWindow {
     }
     if let Some(ctx) = &ctx {
       render_script_windows(egui_ctx, ctx, &panels.inspector, &session.script_windows);
+    }
+    if let Some(ctx) = &ctx {
       egui::Area::new(egui::Id::unique("world-status-host"))
         .fixed_pos(egui::pos2(0.0, 24.0))
         .show(egui_ctx, |ui| {

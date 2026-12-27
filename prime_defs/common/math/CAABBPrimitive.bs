@@ -1,0 +1,7 @@
+// Inlined `CCollidableAABox`: `CCollisionPrimitive` base (vtable 0x0,
+// `x8_material` at 0x8) plus the local `CAABB` at 0x10.
+struct CAABBPrimitive {
+    decomp CCollidableAABox
+    u64 material = mMaterial
+    CAABB aabb = mAabb
+}

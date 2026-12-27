@@ -1,8 +1,9 @@
 use crate::ctx::Ctx;
-use crate::mem::game_version::GameVersion;
+use crate::mem::game_version::{Game, GameVersion};
 use crate::mem::symbols::SymbolTable;
 use crate::structs::layouts::LayoutDb;
 use bimap::BiBTreeMap;
+use bstruct::bstruct_ast::ASTRootStatement;
 use bstruct::bstruct_link::{BEnum, BStruct, BStructMember, LinkError};
 use bstruct::{CompileError, link, parse_directory};
 use std::collections::BTreeMap;
@@ -41,6 +42,21 @@ fn describe_compile_error(err: CompileError) -> String {
   }
 }
 
+/// The `.bs` statements for `game`: `defs_dir/common/` plus the game's own directory.
+pub fn parse_schema(defs_dir: &Path, game: Game) -> Result<Vec<ASTRootStatement>, String> {
+  let mut statements = Vec::new();
+  for dir in ["common", game.schema_dir()] {
+    let path = defs_dir.join(dir);
+    // `parse_directory` skips what it can't open, so a missing directory would look empty.
+    if !path.is_dir() {
+      return Err(format!("{}: no such directory", path.display()));
+    }
+    let path = path.to_str().ok_or("definitions path isn't UTF-8")?;
+    statements.extend(parse_directory(path).map_err(describe_compile_error)?);
+  }
+  Ok(statements)
+}
+
 impl GameStructs {
   pub fn new_empty() -> Self {
     Self {
@@ -64,13 +80,13 @@ impl GameStructs {
       .insert(enum_.name.clone(), Rc::new(enum_.clone()));
   }
 
-  /// Loads every `.bs` file under `dir`, resolving `= field` members against the layouts in
+  /// Loads the `.bs` files for `version`'s game (see [`parse_schema`]), resolving `= field` members against the layouts in
   /// `dir/layouts/` for `version` ([`GameVersion::layout_version`]), plus `version`'s
   /// symbols from `dir/symbols/`.
   pub fn load_from_dir(&mut self, dir: &str, version: GameVersion) -> Result<(), String> {
     let layout_version = version.layout_version(Path::new(dir));
     let layouts = LayoutDb::load(Path::new(dir), layout_version)?;
-    let statements = parse_directory(dir).map_err(describe_compile_error)?;
+    let statements = parse_schema(Path::new(dir), version.game())?;
     let compile_result = link(&statements, Some(&layouts)).map_err(describe_compile_error)?;
     self.symbols = SymbolTable::load(Path::new(dir), version)?.map(Rc::new);
     self.version = version;
@@ -326,9 +342,8 @@ impl GameInstance {
     }
   }
 
-  /// Fallible member lookup: the `Option` form of [`GameInstance::member`], for
-  /// call sites where a missing member is a legitimate outcome (optional field,
-  /// speculative probe). Auto-derefs pointer members.
+  /// Fallible member lookup: `None` if the type has no such member (it may exist
+  /// only in the other game's schema) or its pointer can't be read. Auto-derefs pointer members.
   pub fn get_member(&self, ctx: &Ctx, name: &str) -> Option<GameInstance> {
     let struct_ = self.get_type(ctx)?;
     let member = struct_.get_member_by_name(ctx.structs, name)?;
@@ -340,9 +355,9 @@ impl GameInstance {
     Some(GameInstance::with_member(addr, &member))
   }
 
-  /// Panicking-on-absence was the *documented, intended* behavior: a
-  /// missing member here means a typo in a `.bs` file or a call site, i.e. a bug
-  /// Use [`GameInstance::get_member`] when a miss is legitimate.
+  /// [`GameInstance::get_member`] that panics if the member is missing. Only for tests: the
+  /// games' schemas differ, so app code can't assume a member exists.
+  #[cfg(test)]
   pub fn member(&self, ctx: &Ctx, name: &str) -> GameInstance {
     self
       .get_member(ctx, name)

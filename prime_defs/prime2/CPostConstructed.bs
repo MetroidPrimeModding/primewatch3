@@ -1,0 +1,11 @@
+struct CPostConstructed {
+    rstl::autoptr<CAreaOctTree> collision = mCollision
+    u32 collisionSize = mCollisionSize
+    EOcclusionState occlusionState = mOcclusionState
+    f32 worldLightingLevel = mWorldLightingLevel
+}
+
+enum EOcclusionState {
+    Occluded,
+    Visible
+}

@@ -1,0 +1,6 @@
+struct CScriptActor: CPhysicsActor {
+    CHealthInfo initialHealth = mInitialHealth
+    CHealthInfo currentHealth = mCurrentHealth
+    // Replaces the box in `collisionPrimitive` when set.
+    rstl::single_ptr<CCollidableOBBTreeGroup> treeGroup = mCollisionPrimitive
+}

@@ -8,7 +8,7 @@ use crate::ctx::Ctx;
 use crate::gl::mesh::DynamicMesh;
 use crate::gl::shader::{LINE_WIDTH_PX, WorldUniforms, expand_lines};
 use crate::gl::{Vert, WORLD_COLOR_FORMAT, WORLD_DEPTH_FORMAT, shapes};
-use crate::mem::area_utils::get_areas;
+use crate::mem::area_utils::{area_is_loaded, get_areas};
 use crate::world::collision_mesh::{CollisionMesh, load_mesh};
 
 use super::camera::orbit_z_nudge;
@@ -58,7 +58,7 @@ pub fn create_targets(
 
 /// Pure `mesh_by_mrea` / GPU-cache bookkeeping for one area, factored out of
 /// [`WorldRenderer::update_areas`] so it's testable without a GPU device.
-/// `loaded` = `isPostConstructed`; `load` produces the CPU mesh on a cache miss.
+/// `loaded` = [`area_is_loaded`]; `load` produces the CPU mesh on a cache miss.
 fn reconcile_area<F: FnOnce() -> Option<CollisionMesh>>(
   mesh_by_mrea: &mut std::collections::HashMap<u32, CollisionMesh>,
   gpu_mesh_by_mrea: &mut std::collections::HashMap<u32, DynamicMesh>,
@@ -97,10 +97,7 @@ impl WorldRenderer {
         continue;
       };
       listed.push(mrea);
-      let Some(loaded) = area
-        .get_member(ctx, "isPostConstructed")
-        .and_then(|m| m.read_bool(ctx))
-      else {
+      let Some(loaded) = area_is_loaded(ctx, &area) else {
         continue;
       };
       reconcile_area(
@@ -135,7 +132,7 @@ impl WorldRenderer {
       .gpu_mesh_by_mrea
       .retain(|k, _| self.mesh_by_mrea.contains_key(k));
 
-    // OBB collision hulls (`draw_platform_collision` / `draw_ai_collision`):
+    // OBB collision hulls (`draw_platform_collision` / `draw_overridden_collision`):
     // bake each live owner instance's shared model-space hull geometry to world
     // space under that owner's current transform, into one buffer per instance
     // (two owners sharing a `dcln` container still get independent poses — see

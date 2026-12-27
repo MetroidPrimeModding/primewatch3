@@ -1,4 +1,4 @@
-//! Which Metroid Prime revision is running.
+//! Which game, and which revision of it, is running.
 //!
 //! Detected from the disc header the apploader copies to `0x80000000`: the 6-byte
 //! game ID followed by the disc number and the disc revision byte.
@@ -6,7 +6,62 @@
 use crate::mem::game_memory::GameMemory;
 use std::path::Path;
 
-/// Every revision `prime-decomp` knows about, in its `VERSIONS` order.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Default)]
+pub enum Game {
+  #[default]
+  Prime1,
+  Echoes,
+}
+
+/// What PrimeWatch can show for a game beyond the inspector, object list and scripts.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct GameFeatures {
+  pub ball_camera_failsafe: bool,
+}
+
+impl Game {
+  pub const ALL: [Game; 2] = [Game::Prime1, Game::Echoes];
+
+  pub fn label(self) -> &'static str {
+    match self {
+      Game::Prime1 => "Metroid Prime",
+      Game::Echoes => "Metroid Prime 2: Echoes",
+    }
+  }
+
+  /// The `prime_defs/` directory with the structs only this game has. Each game's structs
+  /// reuse the same names, so only one of these can be linked at a time.
+  pub fn schema_dir(self) -> &'static str {
+    match self {
+      Game::Prime1 => "prime1",
+      Game::Echoes => "prime2",
+    }
+  }
+
+  pub fn features(self) -> GameFeatures {
+    let prime1 = self == Game::Prime1;
+    GameFeatures {
+      ball_camera_failsafe: prime1,
+    }
+  }
+
+  /// The revision whose layouts stand in for this game's revisions that have none.
+  pub fn default_version(self) -> GameVersion {
+    match self {
+      Game::Prime1 => GameVersion::NtscU0_00,
+      Game::Echoes => GameVersion::EchoesNtscU,
+    }
+  }
+
+  pub fn versions(self) -> impl Iterator<Item = GameVersion> {
+    GameVersion::ALL
+      .into_iter()
+      .filter(move |v| v.game() == self)
+  }
+}
+
+/// Every Prime 1 revision `prime-decomp` knows about, in its `VERSIONS` order, then the
+/// GameCube releases of Echoes.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Default)]
 pub enum GameVersion {
   /// The revision the `.bs` literal offsets were written against.
@@ -20,13 +75,16 @@ pub enum GameVersion {
   NewPlayControlJ,
   TrilogyNtsc,
   TrilogyPal,
+  EchoesNtscU,
+  EchoesPal,
+  EchoesNtscJ,
 }
 
 const GAME_ID_ADDR: u32 = 0x8000_0000;
 const DISC_REVISION_ADDR: u32 = 0x8000_0007;
 
 impl GameVersion {
-  pub const ALL: [GameVersion; 9] = [
+  pub const ALL: [GameVersion; 12] = [
     GameVersion::NtscU0_00,
     GameVersion::NtscU0_01,
     GameVersion::NtscK,
@@ -36,7 +94,17 @@ impl GameVersion {
     GameVersion::NewPlayControlJ,
     GameVersion::TrilogyNtsc,
     GameVersion::TrilogyPal,
+    GameVersion::EchoesNtscU,
+    GameVersion::EchoesPal,
+    GameVersion::EchoesNtscJ,
   ];
+
+  pub fn game(self) -> Game {
+    match self {
+      GameVersion::EchoesNtscU | GameVersion::EchoesPal | GameVersion::EchoesNtscJ => Game::Echoes,
+      _ => Game::Prime1,
+    }
+  }
 
   /// The decomp's name for this revision (`config/<id>/`, `prime_defs/layouts/<id>.json.gz`).
   pub fn id(self) -> &'static str {
@@ -50,6 +118,9 @@ impl GameVersion {
       GameVersion::NewPlayControlJ => "R3IJ01_00",
       GameVersion::TrilogyNtsc => "R3ME01_00",
       GameVersion::TrilogyPal => "R3MP01_00",
+      GameVersion::EchoesNtscU => "G2ME01",
+      GameVersion::EchoesPal => "G2MP01",
+      GameVersion::EchoesNtscJ => "G2MJ01",
     }
   }
 
@@ -64,11 +135,15 @@ impl GameVersion {
       GameVersion::NewPlayControlJ => "New Play Control (JP)",
       GameVersion::TrilogyNtsc => "Trilogy NTSC",
       GameVersion::TrilogyPal => "Trilogy PAL",
+      GameVersion::EchoesNtscU => "Echoes NTSC-U",
+      GameVersion::EchoesPal => "Echoes PAL",
+      GameVersion::EchoesNtscJ => "Echoes NTSC-J",
     }
   }
 
   /// Whether `defs_dir` has this revision's own decomp layouts, so `.bs` `= field`
-  /// members resolve for it. Members with literal offsets are GM8E01_00's regardless.
+  /// members resolve for it. Members with literal offsets are the game's default revision's
+  /// regardless.
   pub fn is_supported(self, defs_dir: &Path) -> bool {
     self.layout_version(defs_dir) == self
   }
@@ -89,11 +164,14 @@ impl GameVersion {
       (b"R3IJ01", 0) => GameVersion::NewPlayControlJ,
       (b"R3ME01", 0) => GameVersion::TrilogyNtsc,
       (b"R3MP01", 0) => GameVersion::TrilogyPal,
+      (b"G2ME01", 0) => GameVersion::EchoesNtscU,
+      (b"G2MP01", 0) => GameVersion::EchoesPal,
+      (b"G2MJ01", 0) => GameVersion::EchoesNtscJ,
       _ => return None,
     })
   }
 
-  /// `None` when no game is loaded (zeroed header) or it isn't a known Prime revision.
+  /// `None` when no game is loaded (zeroed header) or it isn't a known revision.
   pub fn detect(mem: &GameMemory) -> Option<GameVersion> {
     let mut game_id = [0u8; 6];
     for (i, byte) in game_id.iter_mut().enumerate() {
@@ -116,7 +194,9 @@ mod tests {
   #[test]
   fn ids_are_unique_and_decomp_shaped() {
     for (i, a) in GameVersion::ALL.iter().enumerate() {
-      assert_eq!(a.id().len(), 9, "{a:?}");
+      // Echoes has one revision per region, so its decomp IDs have no revision suffix.
+      let len = if a.game() == Game::Echoes { 6 } else { 9 };
+      assert_eq!(a.id().len(), len, "{a:?}");
       for b in &GameVersion::ALL[i + 1..] {
         assert_ne!(a.id(), b.id());
       }
@@ -126,13 +206,22 @@ mod tests {
   #[test]
   fn header_round_trips_through_id() {
     for v in GameVersion::ALL {
-      let (game_id, rev) = v.id().split_once('_').unwrap();
+      let (game_id, rev) = v.id().split_once('_').unwrap_or((v.id(), "0"));
       let rev: u8 = rev.parse().unwrap();
       assert_eq!(
         GameVersion::from_disc_header(game_id.as_bytes(), rev),
         Some(v)
       );
     }
+  }
+
+  #[test]
+  fn every_version_belongs_to_a_game_with_a_default_of_its_own() {
+    for game in Game::ALL {
+      assert_eq!(game.default_version().game(), game);
+    }
+    let listed: usize = Game::ALL.iter().map(|g| g.versions().count()).sum();
+    assert_eq!(listed, GameVersion::ALL.len());
   }
 
   #[test]
@@ -146,8 +235,11 @@ mod tests {
     mem.data[..8].copy_from_slice(b"GM8P01\0\0");
     assert_eq!(GameVersion::detect(&mem), Some(GameVersion::Pal));
 
-    // Prime 2
     mem.data[..8].copy_from_slice(b"G2ME01\0\0");
+    assert_eq!(GameVersion::detect(&mem), Some(GameVersion::EchoesNtscU));
+
+    // Prime 3
+    mem.data[..8].copy_from_slice(b"RM3E01\0\0");
     assert_eq!(GameVersion::detect(&mem), None);
   }
 }

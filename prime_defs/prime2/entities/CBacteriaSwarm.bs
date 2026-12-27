@@ -1,0 +1,9 @@
+struct CBacteriaSwarm: CActor {
+    rstl::vector<CBacteriaSwarm::CBoid> boids = mBoids.mCount
+    f32 boidRadius = mBoidRadius
+}
+
+struct CBacteriaSwarm::CBoid {
+    CTransform transform = mTransform
+    bool active = mActive
+}

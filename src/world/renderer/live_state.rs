@@ -1,9 +1,12 @@
 //! The per-frame reads of the player and the game's camera. Each keeps its last good value when a
 //! read fails, which is routine mid-load.
 
+use glam::{Mat4, Vec3};
+
 use super::{PLAYER_DIVERGENCE_EPSILON, WorldRenderer, camera, shot_path, trail};
 use crate::ctx::Ctx;
 use crate::mem::game_object_utils::get_object_by_entity_id;
+use crate::mem::game_version::Game;
 use crate::mem::globals::{get_game_state, get_state_manager};
 use crate::mem::math_utils::{read_as_quat, read_transform_member, read_vec3_member};
 use crate::structs::prime_structs::GameInstance;
@@ -116,7 +119,10 @@ impl WorldRenderer {
       if let Some(m) = read_transform_member(ctx, &camera, "transform") {
         self.game_cam.transform = m;
       }
-      if let Some(v) = camera.get_member(ctx, "fov").and_then(|m| m.read_f32(ctx)) {
+      if let Some(v) = camera
+        .get_member(ctx, "currentFoV")
+        .and_then(|m| m.read_f32(ctx))
+      {
         self.game_cam.fov = v;
       }
       if let Some(v) = camera
@@ -154,30 +160,79 @@ impl WorldRenderer {
       && !self.player.is_morphed
       && let Some(sm) = sm
     {
-      let inputs = (|| {
-        let gun = sm
-          .get_member(ctx, "player")?
-          .get_member(ctx, "gun")
-          .filter(|g| g.address != 0)?;
-        let xf = |name: &str| read_transform_member(ctx, &gun, name);
-        Some(shot_path::ShotInputs {
-          gun_world: xf("gunWorldXf")?,
-          beam_local: xf("beamLocalXf")?,
-          elbow_world: xf("elbowWorldXf")?,
-          assist_aim: xf("assistAimXf")?,
-          point_blank: gun
-            .get_member(ctx, "pointBlankWorldSurface")?
-            .read_bool(ctx)?,
-          strike_cool_timer: gun.get_member(ctx, "gunStrikeCoolTimer")?.read_f32(ctx)?,
-          camera: self.game_cam.transform,
-          shake_offset: read_vec3_member(
-            ctx,
-            &sm.get_member(ctx, "cameraManager")?,
-            "shakeOffset",
-          )?,
-        })
-      })();
+      let inputs = read_shot_inputs(ctx, sm, self.game_cam.transform);
       self.shot_ray = inputs.as_ref().and_then(shot_path::fire_ray);
+    }
+  }
+}
+
+fn read_shot_inputs(ctx: &Ctx, sm: &GameInstance, camera: Mat4) -> Option<shot_path::ShotInputs> {
+  let gun = sm
+    .get_member(ctx, "player")?
+    .get_member(ctx, "gun")
+    .filter(|g| g.address != 0)?;
+  let xf = |name: &str| read_transform_member(ctx, &gun, name);
+  Some(shot_path::ShotInputs {
+    gun_world: xf("gunWorldXf")?,
+    beam_local: xf("beamLocalXf")?,
+    elbow_world: xf("elbowWorldXf")?,
+    assist_aim: xf("assistAimXf")?,
+    point_blank: gun
+      .get_member(ctx, "pointBlankWorldSurface")?
+      .read_bool(ctx)?,
+    strike_cool_timer: gun.get_member(ctx, "gunStrikeCoolTimer")?.read_f32(ctx)?,
+    camera,
+    shake_offset: read_shake_offset(ctx, sm)?,
+  })
+}
+
+/// Where the camera shake has moved the view, in camera space.
+fn read_shake_offset(ctx: &Ctx, sm: &GameInstance) -> Option<Vec3> {
+  let manager = sm.get_member(ctx, "cameraManager")?;
+  match ctx.version.game() {
+    Game::Prime1 => read_vec3_member(ctx, &manager, "shakeOffset"),
+    Game::Echoes => {
+      let shaker = manager.get_member(ctx, "shakerManager")?;
+      let players = sm.get_member(ctx, "numPlayers")?.read_u32(ctx)?;
+      Some(shot_path::echoes_shake(
+        read_vec3_member(ctx, &shaker, "translation")?,
+        players,
+      ))
+    }
+  }
+}
+
+#[cfg(test)]
+mod tests {
+  use super::*;
+  use crate::mem::game_version::GameVersion;
+  use crate::test_support::{load_defs_for, load_mem1_echoes_room};
+
+  #[test]
+  fn echoes_shot_starts_at_the_players_gun() {
+    let structs = load_defs_for(GameVersion::EchoesNtscU);
+    for entry in std::fs::read_dir("captures/echoes/G2ME01")
+      .into_iter()
+      .flatten()
+    {
+      let path = entry.unwrap().path();
+      let name = path.file_stem().unwrap().to_string_lossy().into_owned();
+      let Some(mem) = name.strip_prefix("mem1_").and_then(load_mem1_echoes_room) else {
+        continue;
+      };
+      let ctx = Ctx::new(&structs, &mem, GameVersion::EchoesNtscU);
+      let sm = get_state_manager(&ctx).expect("state manager");
+      let player = sm.get_member(&ctx, "player").expect("player");
+      let xf = read_transform_member(&ctx, &player, "transform").expect("transform");
+      let inputs = read_shot_inputs(&ctx, &sm, Mat4::IDENTITY).expect("gun");
+      let shot = shot_path::fire_ray(&inputs).expect("ray");
+      let distance = shot.origin.distance(xf.w_axis.truncate());
+      let facing = shot.dir.truncate().dot(xf.y_axis.truncate().truncate());
+      println!(
+        "{name}: {:?} distance {distance:.2} facing {facing:.2}",
+        shot.source
+      );
+      assert!(distance < 4.0, "{name}: {distance}");
     }
   }
 }

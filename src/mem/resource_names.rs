@@ -30,15 +30,14 @@ impl ResourceNames {
     Self::parse(&text).map_err(|e| format!("{}: {e}", path.display()))
   }
 
-  /// Loads the release copy if present, else the submodule's. Missing or
-  /// malformed table is non-fatal: ids just show without a path.
+  /// Loads the release copy if present, else the submodule's. A missing or
+  /// malformed table is non-fatal: ids just show without a path. One table covers both games.
   pub fn load_or_empty() -> ResourceNames {
     let path = [RELEASE_PATH, SUBMODULE_PATH]
-      .map(Path::new)
       .into_iter()
-      .find(|p| p.is_file())
-      .unwrap_or(Path::new(SUBMODULE_PATH));
-    Self::load(path).unwrap_or_else(|err| {
+      .find(|p| Path::new(p).is_file())
+      .unwrap_or(SUBMODULE_PATH);
+    Self::load(Path::new(path)).unwrap_or_else(|err| {
       eprintln!("Failed to load resource names: {err}");
       ResourceNames::default()
     })
@@ -88,6 +87,11 @@ mod tests {
     assert_eq!(
       names.get(0x7ed253fb),
       Some("$/Ai/StateMachines/babygoth.afsm")
+    );
+    // An Echoes texture.
+    assert_eq!(
+      names.get(0x9d463ae6),
+      Some("$/Worlds2/Temple/common_textures/e_bronze01C.txtr")
     );
   }
 }

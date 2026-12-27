@@ -1,0 +1,4 @@
+struct CScriptSafeZoneCrystal: CActor {
+    // In world space.
+    CAABB touchBounds = mBounds
+}

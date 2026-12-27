@@ -1,0 +1,36 @@
+struct CScriptDoor: CPhysicsActor {
+    CScriptDoor::EDoorState doorState = mDoorState
+    CScriptDoor::EShieldState shieldState = mShieldState
+    CScriptDoor::ELockState lockState = mLockState
+    CAABB modelBounds = mBounds
+    CHealthInfo currentHealth = mCurrentHealth
+    u16 partner1 = mPartnerDoorId
+    u16 dockId = mDockId
+    bool wasOpen = mWasOpen
+    bool isOpen = mIsOpen
+    bool ballDoor = mBallDoor
+}
+
+enum CScriptDoor::EDoorState {
+    Closed,
+    WaitingForArea,
+    Opening,
+    Open,
+    CloseDelay,
+    Closing
+}
+
+enum CScriptDoor::EShieldState {
+    Visible,
+    FadingOut,
+    Hidden,
+    FadingIn
+}
+
+enum CScriptDoor::ELockState {
+    Unlocked,
+    Pending,
+    Locking,
+    Locked,
+    Unlocking
+}

@@ -1,0 +1,26 @@
+struct CMain {
+  EFlowState flowState = mRestartMode
+  bool finished = mFinished
+  bool mfGameBuilt = mMfGameBuilt
+  bool manageCard = mManageCard
+  bool gameFrameDrawn = mGameFrameDrawn
+
+  *CGameGlobalObjects globalObjects = mGameGlobalObjects
+}
+
+// Names 1-5 are inferred in the decomp from how CMainFlow handles them.
+enum EFlowState: u32 {
+  None,
+  Credits1,
+  Credits2,
+  EndMovie1,
+  EndAutoSave,
+  EndMovie2,
+  Default,
+  StateSetter
+}
+
+struct CGameGlobalObjects {
+    CResFactory gameResFactory = mResFactory
+    *CGameState gameState = mGameState
+}

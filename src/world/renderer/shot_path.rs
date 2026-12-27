@@ -49,6 +49,12 @@ pub fn supported(version: GameVersion) -> bool {
   )
 }
 
+/// `CCameraShakerManager::GetTranslation`: Echoes scales and clamps the shake as it reads it.
+pub fn echoes_shake(translation: Vec3, num_players: u32) -> Vec3 {
+  let scale = if num_players == 2 { 0.75 } else { 1.0 };
+  (translation * scale).clamp(Vec3::splat(-1.0), Vec3::new(1.0, 0.25, 1.0))
+}
+
 pub fn fire_ray(i: &ShotInputs) -> Option<ShotRay> {
   let muzzle = i.gun_world * i.beam_local;
   let (base, source) = if i.point_blank {
@@ -114,6 +120,13 @@ mod tests {
     let r = fire_ray(&i).unwrap();
     assert_eq!(r.source, AimSource::PointBlank);
     assert!((r.origin - Vec3::splat(9.0)).length() < 1e-5);
+  }
+
+  #[test]
+  fn echoes_shake_is_scaled_and_clamped() {
+    let v = Vec3::new(2.0, 2.0, -0.4);
+    assert_eq!(echoes_shake(v, 1), Vec3::new(1.0, 0.25, -0.4));
+    assert_eq!(echoes_shake(v, 2), Vec3::new(1.0, 0.25, -0.3));
   }
 
   #[test]

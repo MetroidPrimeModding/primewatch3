@@ -418,19 +418,22 @@ fn run(pid: i32, mut memory: DolphinMemoryAccess, frames: &mut Writer, quit: &At
       continue;
     }
 
+    let retry = last_attempt.is_none_or(|t| t.elapsed() >= ATTACH_RETRY);
+    // Each game booted gets a new arena, but the old one stays readable through our mapping, so
+    // copying from it never fails. Windows notices and rescans by itself.
+    #[cfg(target_os = "linux")]
+    if retry {
+      let _ = memory.attach_to_process(pid);
+    }
     let copied = memory.dolphin_memcpy(frames.back(), 0, DOLPHIN_MEMORY_SIZE);
     let seen = copied.then(|| versions::detect(frames.back())).flatten();
     let seen_counter = counter(frames.back(), seen);
     if copied {
       frames.publish();
     }
-    if last_attempt.is_none_or(|t| t.elapsed() >= ATTACH_RETRY) {
+    if retry {
       last_attempt = Some(Instant::now());
-      if !copied {
-        // Windows rescans for the arena by itself.
-        #[cfg(target_os = "linux")]
-        let _ = memory.attach_to_process(pid);
-      } else if seen.is_some() {
+      if seen.is_some() {
         match WatchpointDriver::attach_retry(Some(pid), None, Duration::ZERO) {
           Ok(driver) => {
             let version = driver.version();
@@ -458,4 +461,55 @@ fn run(pid: i32, mut memory: DolphinMemoryAccess, frames: &mut Writer, quit: &At
   // Clear the watchpoints before spending time on the end of the file.
   drop(sync);
   drop(recorder);
+}
+
+#[cfg(all(test, target_os = "linux"))]
+mod tests {
+  use super::*;
+  use std::fs::{self, File};
+  use std::os::unix::fs::FileExt;
+  use std::time::Instant;
+
+  /// Poses as Dolphin: an unlinked arena that only this process's descriptor leads to.
+  fn boot(game_id: &[u8; 6]) -> File {
+    let path = format!("/dev/shm/dolphin-emu.{}", std::process::id());
+    let arena = File::create_new(&path).unwrap();
+    fs::remove_file(&path).unwrap();
+    arena.set_len(0x2040000).unwrap();
+    arena.write_all_at(game_id, 0).unwrap();
+    arena
+  }
+
+  /// Without frame sync to lose, nothing else says that the arena was replaced.
+  #[test]
+  fn follows_a_polled_game_being_replaced() {
+    let map = Mapping::create().unwrap();
+    let mut frames = Reader::new(map.clone());
+    let mut image = crate::mem::game_memory::GameMemory::new();
+    let mut wait_for = |game_id: &[u8; 6]| {
+      let start = Instant::now();
+      while &image.data[..6] != game_id {
+        if start.elapsed() > Duration::from_secs(5) {
+          return false;
+        }
+        frames.take(&mut image.data);
+        thread::sleep(Duration::from_millis(5));
+      }
+      true
+    };
+
+    let quit = AtomicBool::new(false);
+    let (echoes, prime) = thread::scope(|s| {
+      let arena = boot(b"G2ME01");
+      s.spawn(|| serve(std::process::id() as i32, map.clone(), &quit));
+      let echoes = wait_for(b"G2ME01");
+      drop(arena);
+      let _arena = boot(b"GM8E01");
+      let prime = wait_for(b"GM8E01");
+      quit.store(true, Ordering::Relaxed);
+      (echoes, prime)
+    });
+    assert!(echoes, "never read the first game");
+    assert!(prime, "still reading the first game");
+  }
 }

@@ -12,7 +12,7 @@
 
 use crate::mem::game_version::GameVersion;
 use bstruct::bstruct_link::{FieldResolver, ResolvedField};
-use serde::Deserialize;
+use serde::{Deserialize, Deserializer};
 use std::borrow::Cow;
 use std::collections::HashMap;
 use std::io::Read;
@@ -86,14 +86,19 @@ pub struct TypeRef {
   /// Innermost first: `const X*` is `["const", "pointer"]`.
   #[serde(default)]
   pub modifiers: Vec<String>,
-  /// C order: `short[8][2]` is `[8, 2]`.
-  #[serde(default)]
+  /// C order: `short[8][2]` is `[8, 2]`. A flexible array member (`T[]`) has length 0.
+  #[serde(default, deserialize_with = "array_dims")]
   pub array_dims: Vec<u32>,
   /// Only set for pointer-to-array: the modifiers applied outside the array.
   #[serde(default)]
   pub array_modifiers: Vec<String>,
   /// Anonymous struct/union/enum definition, present when `base` is empty.
   pub inline: Option<serde_json::Value>,
+}
+
+fn array_dims<'de, D: Deserializer<'de>>(d: D) -> Result<Vec<u32>, D::Error> {
+  let dims = Vec::<Option<u32>>::deserialize(d)?;
+  Ok(dims.into_iter().map(Option::unwrap_or_default).collect())
 }
 
 fn has_pointer(modifiers: &[String]) -> bool {
@@ -366,12 +371,13 @@ impl LayoutDb {
 
 impl GameVersion {
   /// The revision whose layouts `.bs` field references resolve against: this one if
-  /// `defs_dir` has its layouts, otherwise the default. Checks the disk on every call.
+  /// `defs_dir` has its layouts, otherwise its game's default. Never another game's. Checks
+  /// the disk on every call.
   pub fn layout_version(self, defs_dir: &Path) -> GameVersion {
     if layouts_path(defs_dir, self).is_file() {
       self
     } else {
-      GameVersion::default()
+      self.game().default_version()
     }
   }
 }
@@ -379,7 +385,7 @@ impl GameVersion {
 #[cfg(test)]
 mod tests {
   use super::*;
-  use crate::structs::prime_structs::GameStructs;
+  use crate::structs::prime_structs::{GameStructs, parse_schema};
   use std::sync::OnceLock;
 
   fn defs_dir() -> &'static Path {
@@ -425,6 +431,19 @@ mod tests {
   }
 
   #[test]
+  fn flexible_array_members_have_no_elements() {
+    let db = LayoutDb::from_json(
+      r#"{"structs": [{"name": "S", "byte_size": 4, "members": [
+        {"name": "v", "offset": 4, "byte_size": 0, "type":
+          {"display": "int[]", "base": "int", "base_kind": "fundamental", "array_dims": [null]}}
+      ]}], "unions": [], "conflicts": []}"#,
+    )
+    .unwrap();
+    assert_eq!(db.resolve_field("S", "v").unwrap().offset, 4);
+    assert!(db.resolve_field("S", "v[0]").is_err());
+  }
+
+  #[test]
   fn reports_bad_paths() {
     assert!(
       resolve("CNoSuchThing", "mX")
@@ -458,6 +477,10 @@ mod tests {
     assert_eq!(
       GameVersion::TrilogyNtsc.layout_version(defs_dir()),
       GameVersion::NtscU0_00
+    );
+    assert_eq!(
+      GameVersion::EchoesPal.layout_version(Path::new("no-such-dir")),
+      GameVersion::EchoesNtscU
     );
   }
 
@@ -496,7 +519,6 @@ mod tests {
   fn bs_unresolved_fields_per_revision() {
     use bstruct::bstruct_ast::ASTRootStatement;
 
-    let statements = bstruct::parse_directory(defs_dir().to_str().unwrap()).unwrap();
     let mut failed = Vec::new();
     for version in GameVersion::ALL {
       if version.layout_version(defs_dir()) != version {
@@ -504,6 +526,7 @@ mod tests {
         continue;
       }
       let db = LayoutDb::load(defs_dir(), version).unwrap();
+      let statements = parse_schema(defs_dir(), version.game()).unwrap();
       let mut unresolved = Vec::new();
       for statement in &statements {
         let ASTRootStatement::Struct(s) = statement else {

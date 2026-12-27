@@ -6,7 +6,8 @@ if player == () {
 
 let ball = player.morphBall;
 
-if ball == () {
+// Echoes' morph ball has no lift averages.
+if ball == () || ball.liftControlForceAvgCount == () {
     return;
 }
 

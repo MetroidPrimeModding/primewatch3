@@ -1,0 +1,3 @@
+struct CWallCrawler: CPatterned {
+    CSpherePrimitive collisionSphere = mColSphere
+}

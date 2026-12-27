@@ -8,7 +8,7 @@
 //! With `-- CMD ARGS...` (last), `record` spawns Dolphin itself, attaches as soon as its CPU
 //! thread exists, and terminates it when the capture ends.
 //!
-//! Without `--addr` the Prime 1 revision is detected from memory and its
+//! Without `--addr` the game revision is detected from memory and its
 //! `CGraphics::mFrameCounter` is used.
 //!
 //! By default `delta` leaves out the GX FIFO and skinning scratch buffers (they read back as

@@ -1,0 +1,4 @@
+struct CScriptDamageableTriggerOrientated: CScriptDamageableTrigger {
+    // Half-size, rotated by `transform`.
+    CVector3f extents = mExtents
+}

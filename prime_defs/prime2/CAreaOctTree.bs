@@ -1,0 +1,29 @@
+struct CAreaOctTree {
+    CAABB aabb = mAabb
+    CAreaOctTree::Node::ETreeType treeType = mTreeType
+    *u8 buf = mBuf
+    *u8 treebuff = mTreeBuf
+    u32 matCount = mMaterialCount
+    // Prime 1's are u32s.
+    *u64 materials = mMaterials
+    *u8 vertMats = mVertexMaterials
+    *u8 edgeMats = mEdgeMaterials
+    *u8 polyMats = mSurfaceMaterials
+    u32 edgeCount = mEdgeCount
+    *CCollisionEdge edges = mEdges
+    u32 polyCount = mTriangleCount
+    *u16 polyEdges = mSurfaceIndices
+    u32 vertCount = mVertexCount
+    *f32 verts = mVertices
+}
+
+enum CAreaOctTree::Node::ETreeType {
+    Invalid,
+    Branch,
+    Leaf
+}
+
+struct CCollisionEdge {
+    u16 edge1 = mIndex1
+    u16 edge2 = mIndex2
+}

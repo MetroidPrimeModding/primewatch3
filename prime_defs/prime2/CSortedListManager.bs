@@ -1,0 +1,13 @@
+// Every actor with touch bounds, with the world box the game worked out for it.
+struct CSortedListManager {
+    decomp SL::CSortedListManager
+    SNode[1024] nodes = mNodes
+}
+
+struct SNode {
+    size 0x2c
+    decomp SL::SNode
+    *CEntity actor = mActor
+    CAABB bounds = mBox
+    bool populated = mPopulated
+}

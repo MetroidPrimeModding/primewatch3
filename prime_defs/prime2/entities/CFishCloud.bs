@@ -1,0 +1,9 @@
+struct CFishCloud: CActor {
+    rstl::vector<CFishCloud::CBoid> boids = mBoids.mCount
+}
+
+struct CFishCloud::CBoid {
+    CVector3f position = mPos
+    f32 scale = mScale
+    bool active = mActive
+}

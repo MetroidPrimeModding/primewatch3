@@ -54,6 +54,8 @@ pub struct Session {
   pub defs_loaded: bool,
   /// The outcome of the last definitions load.
   pub defs_status: String,
+  /// The revision last loaded for, successfully or not, so a failure isn't retried every frame.
+  defs_attempted: GameVersion,
   /// The revision this frame was read as: `version_override`, else `detected_version`.
   pub version: GameVersion,
   pub detected_version: Option<GameVersion>,
@@ -87,14 +89,15 @@ impl Session {
     };
 
     // Offline dump path: auto-load
-    // `./mem1.raw` when it sits next to the binary. A later live memcpy simply
-    // overwrites it; a missing/short file is not fatal.
-    if Path::new("./mem1.raw").exists() {
-      match mem.load_from_file("./mem1.raw") {
-        Ok(()) => println!("Loaded ./mem1.raw"),
+    // `captures/prime1/GM8E01_00/mem1.raw` when it's under the working directory. A later live memcpy
+    // simply overwrites it; a missing/short file is not fatal.
+    const DUMP: &str = "./captures/prime1/GM8E01_00/mem1.raw";
+    if Path::new(DUMP).exists() {
+      match mem.load_from_file(DUMP) {
+        Ok(()) => println!("Loaded {DUMP}"),
         Err(err) => {
-          eprintln!("Failed to load ./mem1.raw: {err}");
-          toasts.error(format!("Failed to load ./mem1.raw: {err}"));
+          eprintln!("Failed to load {DUMP}: {err}");
+          toasts.error(format!("Failed to load {DUMP}: {err}"));
         }
       }
     }
@@ -132,6 +135,7 @@ impl Session {
       structs,
       defs_loaded,
       defs_status,
+      defs_attempted: GameVersion::default(),
       version: GameVersion::default(),
       detected_version: None,
       version_override: None,
@@ -249,9 +253,9 @@ impl Session {
       }
     }
 
-    // While rewound or detached the last image shown stays.
-    if self.defs_loaded
-      && self.playback.is_none()
+    // While rewound or detached the last image shown stays. Frames are taken even without
+    // definitions: a change of game is only noticed in them, and reloads the definitions.
+    if self.playback.is_none()
       && let Some(reader) = &mut self.reader
     {
       reader.take_latest(&mut self.mem.data);
@@ -275,10 +279,12 @@ impl Session {
     }
     // Until a disc is detected, fall back to the revision every offset was written against.
     self.version = self.version_override.or(detected).unwrap_or_default();
-    if self.defs_loaded && self.version != self.structs.version {
+    if self.version != self.defs_attempted {
+      self.defs_attempted = self.version;
       match load_defs(&mut self.structs, self.version) {
         Ok(text) => {
           println!("{text}");
+          self.defs_loaded = true;
           self.defs_status = text;
         }
         Err(err) => {

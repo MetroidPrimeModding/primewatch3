@@ -1,6 +1,6 @@
 //! Procedural CPU-side vertex generators.
 //!
-//! Six free functions, each returning a `Vec<`[`Vert`]`>` of geometry ready to be
+//! Free functions, each returning a `Vec<`[`Vert`]`>` of geometry ready to be
 //! uploaded by [`crate::gl::immediate::ImmediateModeBuffer`] / a
 //! [`crate::gl::mesh::DynamicMesh`]. No GPU work happens here; CPU-only.
 
@@ -351,6 +351,30 @@ pub fn generate_truncated_sphere(
     ));
   }
 
+  verts
+}
+
+/// Cylinder around +Z with radius 1, from `z = -1` to `z = 1`.
+pub fn generate_unit_cylinder(color: Vec4) -> Vec<Vert> {
+  let mut verts = Vec::with_capacity(SPHERE_LONGITUDE_LINES as usize * 12);
+  let step = std::f32::consts::TAU / SPHERE_LONGITUDE_LINES as f32;
+  let mut tri = |a: Vec3, b: Vec3, c: Vec3, normal: Vec3| {
+    verts.push(tri_vert(a, color, normal, BARY_X));
+    verts.push(tri_vert(b, color, normal, BARY_Y));
+    verts.push(tri_vert(c, color, normal, BARY_Z));
+  };
+  for line in 0..SPHERE_LONGITUDE_LINES {
+    let rim = |line: i32| {
+      let (y, x) = (step * line as f32).sin_cos();
+      Vec3::new(x, y, 0.0)
+    };
+    let (a, b) = (rim(line), rim(line + 1));
+    let side = (a + b).normalize();
+    tri(a - Vec3::Z, b - Vec3::Z, b + Vec3::Z, side);
+    tri(b + Vec3::Z, a + Vec3::Z, a - Vec3::Z, side);
+    tri(Vec3::Z, a + Vec3::Z, b + Vec3::Z, Vec3::Z);
+    tri(Vec3::NEG_Z, b - Vec3::Z, a - Vec3::Z, Vec3::NEG_Z);
+  }
   verts
 }
 

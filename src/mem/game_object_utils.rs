@@ -8,7 +8,10 @@
 use std::collections::BTreeMap;
 
 use crate::ctx::Ctx;
+use crate::mem::echoes_fsm::echoes_state;
+use crate::mem::game_version::Game;
 use crate::mem::globals::{get_main, get_state_manager};
+use crate::mem::modules::ClassResolver;
 use crate::structs::prime_structs::GameInstance;
 
 /// The per-area object id used as the `CObjectList` slot index.
@@ -21,7 +24,7 @@ const LIST_END: u16 = 0xFFFF;
 /// the intrusive linked list of `SObjectListEntry` slots starting at `firstID`,
 /// stopping at `0xFFFF` or after `size + 1` iterations (a "bad timing"
 /// emergency break). Each slot's `entity` (`*CEntity` auto-deref) is retyped to
-/// its concrete class when the decomp names the vtable at `+0x0` for this revision
+/// its concrete class when the decomp names the vtable at `+0x0` (see [`ClassResolver`])
 /// *and* that class is a real `.bs` struct.
 ///
 /// Returns a `BTreeMap` (not a `HashMap`): the world renderer's translucent pass has no depth write and
@@ -51,6 +54,7 @@ pub fn get_all_objects(ctx: &Ctx) -> BTreeMap<TUniqueID, GameInstance> {
     return objects;
   };
 
+  let resolver = ClassResolver::new(ctx);
   let mut count: u32 = 0;
   let mut current_id: u16 = first;
   while current_id != LIST_END {
@@ -71,7 +75,7 @@ pub fn get_all_objects(ctx: &Ctx) -> BTreeMap<TUniqueID, GameInstance> {
       break;
     };
 
-    if let Some(name) = ctx.vtable_class(vtable)
+    if let Some(name) = resolver.class(vtable)
       && let Some(game_struct) = ctx.structs.get_struct_by_name(name)
     {
       entity.type_name = game_struct.name.clone();
@@ -92,9 +96,12 @@ pub fn get_all_objects(ctx: &Ctx) -> BTreeMap<TUniqueID, GameInstance> {
   objects
 }
 
-/// Name of the AI state a `CPatterned` is currently in. `None` before the first
-/// `Think` (null `mState`) or if the pointer is not a plausible game address.
+/// Name of the AI state an enemy is in. `None` before the first `Think` (null `mState`) or if
+/// the pointer is not a plausible game address.
 pub fn patterned_state_name(ctx: &Ctx, entity: &GameInstance) -> Option<String> {
+  if ctx.version.game() == Game::Echoes {
+    return echoes_state(ctx, entity).map(|s| s.name);
+  }
   let state = entity
     .get_member(ctx, "stateMachineState")?
     .get_member(ctx, "state")?;
@@ -104,12 +111,35 @@ pub fn patterned_state_name(ctx: &Ctx, entity: &GameInstance) -> Option<String> 
   state.get_member(ctx, "name")?.read_string(ctx)
 }
 
-/// Address of the `CAiState` a `CPatterned` is in; unique per state, unlike its name.
-pub fn patterned_state_address(ctx: &Ctx, entity: &GameInstance) -> Option<u32> {
+/// Addresses of the states an enemy is in, outermost machine first. Only Echoes nests them.
+/// Unlike names, they are unique per state.
+pub fn patterned_state_path(ctx: &Ctx, entity: &GameInstance) -> Option<Vec<u32>> {
+  if ctx.version.game() == Game::Echoes {
+    return echoes_state(ctx, entity).map(|s| s.path);
+  }
   let state = entity
     .get_member(ctx, "stateMachineState")?
     .get_member(ctx, "state")?;
-  (state.address >= 0x8000_0000).then_some(state.address)
+  (state.address >= 0x8000_0000).then_some(vec![state.address])
+}
+
+/// Seconds the enemy has been in its state.
+pub fn patterned_state_time(ctx: &Ctx, entity: &GameInstance) -> Option<f32> {
+  if ctx.version.game() == Game::Echoes {
+    return echoes_state(ctx, entity).map(|s| s.time);
+  }
+  entity
+    .get_member(ctx, "stateMachineState")?
+    .get_member(ctx, "time")?
+    .read_f32(ctx)
+}
+
+pub fn has_state_machine(ctx: &Ctx, entity: &GameInstance) -> bool {
+  let member = match ctx.version.game() {
+    Game::Prime1 => "stateMachineState",
+    Game::Echoes => "stateMachine",
+  };
+  entity.get_member(ctx, member).is_some()
 }
 
 pub fn get_object_by_entity_id(ctx: &Ctx, eid: u16) -> Option<GameInstance> {
@@ -186,7 +216,10 @@ mod tests {
   use crate::mem::game_memory::GameMemory;
   use crate::mem::game_version::GameVersion;
   use crate::structs::prime_structs::{GameMember, GameStruct, GameStructs};
-  use crate::test_support::{load_defs, load_mem1};
+  use crate::test_support::{
+    load_defs, load_defs_for, load_mem1, load_mem1_echoes, load_mem1_echoes_biostorage,
+    load_mem1_echoes_gyro, load_mem1_echoes_hive_gyro, load_mem1_echoes_room,
+  };
 
   #[test]
   fn object_list_entry_resolves_as_struct_with_stride_8() {
@@ -236,6 +269,73 @@ mod tests {
     assert_eq!(looked_up.address, inst.address);
   }
 
+  /// `CEntity` is what an unnamed vtable falls back to, and those are never drawn.
+  #[test]
+  fn every_entity_in_the_echoes_dumps_has_a_class() {
+    let version = GameVersion::EchoesNtscU;
+    let structs = load_defs_for(version);
+    for mem in [
+      load_mem1_echoes(),
+      load_mem1_echoes_gyro(),
+      load_mem1_echoes_hive_gyro(),
+      load_mem1_echoes_biostorage(),
+    ]
+    .into_iter()
+    .flatten()
+    {
+      let ctx = Ctx::new(&structs, &mem, version);
+      let objects = get_all_objects(&ctx);
+      let unnamed = objects
+        .values()
+        .filter(|e| &*e.type_name == "CEntity")
+        .count();
+      assert_eq!(unnamed, 0, "of {}", objects.len());
+    }
+  }
+
+  #[test]
+  fn walks_an_echoes_dump() {
+    let Some(mem) = load_mem1_echoes() else {
+      return;
+    };
+    let version = GameVersion::detect(&mem).unwrap();
+    assert_eq!(version, GameVersion::EchoesNtscU);
+    let structs = load_defs_for(version);
+    let ctx = Ctx::new(&structs, &mem, version);
+
+    let sm = get_state_manager(&ctx).unwrap();
+    let count = sm
+      .member(&ctx, "allObjects")
+      .member(&ctx, "size")
+      .read_u16(&ctx);
+    let objects = get_all_objects(&ctx);
+    assert_eq!(Some(objects.len() as u16), count);
+    for (&slot, e) in &objects {
+      let uid = e.member(&ctx, "uniqueID").read_u16(&ctx).unwrap();
+      assert_eq!(uid & 0x3FF, slot, "{}", e.type_name);
+    }
+
+    let of = |class: &str| {
+      objects
+        .values()
+        .filter(|e| e.type_name.as_ref() == class)
+        .collect::<Vec<_>>()
+    };
+    let player = sm.member(&ctx, "player");
+    assert_eq!(of("CPlayer")[0].address, player.address);
+    // From a REL module.
+    assert_eq!(of("CSplitterMainChassis").len(), 2);
+    assert!(of("CSplitterMainChassis")[0].extends_class(&ctx, "CPatterned"));
+
+    // Classes left as `CEntity` are only those the decomp hasn't named.
+    let resolver = ClassResolver::new(&ctx);
+    for e in of("CEntity") {
+      let vtable = e.member(&ctx, "vtable").read_u32(&ctx).unwrap();
+      assert_eq!(resolver.class(vtable), None);
+      assert!(resolver.module(vtable).is_some());
+    }
+  }
+
   #[test]
   fn get_all_objects_on_zeroed_memory_does_not_panic() {
     let structs = load_defs();
@@ -265,6 +365,32 @@ mod tests {
     for d in &datas {
       assert_eq!(d.address & 0x8000_0000, 0x8000_0000);
       let _ = object_tag_to_string(&ctx, &d.get_member(&ctx, "tag").expect("tag member"));
+    }
+  }
+
+  #[test]
+  fn echoes_loading_datas_have_readable_tags() {
+    let structs = load_defs_for(GameVersion::EchoesNtscU);
+    for entry in std::fs::read_dir("captures/echoes/G2ME01")
+      .into_iter()
+      .flatten()
+    {
+      let path = entry.unwrap().path();
+      let name = path.file_stem().unwrap().to_string_lossy().into_owned();
+      let Some(mem) = name.strip_prefix("mem1_").and_then(load_mem1_echoes_room) else {
+        continue;
+      };
+      let ctx = Ctx::new(&structs, &mem, GameVersion::EchoesNtscU);
+      for d in get_all_loading_datas(&ctx) {
+        let tag = d.get_member(&ctx, "tag").expect("tag member");
+        let size = d.get_member(&ctx, "resLen").and_then(|m| m.read_u32(&ctx));
+        let text = object_tag_to_string(&ctx, &tag);
+        println!("{name}: {text} {size:?}");
+        assert!(
+          text[9..].chars().all(|c| c.is_ascii_alphanumeric()),
+          "{text}"
+        );
+      }
     }
   }
 

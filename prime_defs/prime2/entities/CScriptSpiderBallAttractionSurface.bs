@@ -1,0 +1,4 @@
+struct CScriptSpiderBallAttractionSurface: CActor {
+    // Relative to the position.
+    CAABB bounds = mAabb
+}

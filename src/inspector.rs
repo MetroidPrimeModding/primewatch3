@@ -162,7 +162,7 @@ pub fn format_vec3(ctx: &Ctx, name: &str, inst: &GameInstance, exact: bool) -> S
 
 pub fn format_quat(ctx: &Ctx, name: &str, inst: &GameInstance, exact: bool) -> String {
   // In-memory CQuaternion is w-first (`{ f32 w; CVector3f v; }`); shown in memory
-  // order with an explicit `w`. See prime_defs/prime1/math/CQuaternion.bs.
+  // order with an explicit `w`. See prime_defs/common/math/CQuaternion.bs.
   let a = inst.address;
   let w = ctx.mem.read_f32(a).unwrap_or(0.0);
   let x = ctx.mem.read_f32(a.wrapping_add(4)).unwrap_or(0.0);

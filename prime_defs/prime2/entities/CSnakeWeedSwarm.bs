@@ -1,0 +1,20 @@
+struct CSnakeWeedSwarm: CActor {
+    f32 weaponDamageRadius = mWeaponDamageRadius
+    rstl::vector<CSnakeWeedSwarm::CBoid> boids = mBoids.mCount
+    CAABB touchBounds = mTouchBounds
+}
+
+struct CSnakeWeedSwarm::CBoid {
+    CVector3f position = mPos
+    CSnakeWeedSwarm::EWeedState state = mState
+    // How far a lowered weed has sunk below `position`.
+    f32 depth = mDepth
+    f32 scale = mSize
+}
+
+enum CSnakeWeedSwarm::EWeedState {
+    Raised,
+    Raising,
+    Lowered,
+    Lowering
+}

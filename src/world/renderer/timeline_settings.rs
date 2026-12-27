@@ -32,6 +32,7 @@ pub enum Toggle {
   Projectiles,
   Ai,
   Pickups,
+  Swarms,
   PhysicsActors,
   PhysicsCollision,
   Actors,
@@ -42,7 +43,7 @@ type Slot = fn(&mut WorldSettings) -> &mut bool;
 
 impl Toggle {
   /// In menu order.
-  pub const ALL: [Toggle; 22] = {
+  pub const ALL: [Toggle; 23] = {
     use Toggle::*;
     [
       HideInFront,
@@ -63,6 +64,7 @@ impl Toggle {
       Projectiles,
       Ai,
       Pickups,
+      Swarms,
       PhysicsActors,
       PhysicsCollision,
       Actors,
@@ -109,6 +111,7 @@ impl Toggle {
       }),
       Toggle::Ai => (Actors, "Render AI", |s| &mut s.actors.render_ai),
       Toggle::Pickups => (Actors, "Render Pickups", |s| &mut s.actors.render_pickups),
+      Toggle::Swarms => (Actors, "Render swarms", |s| &mut s.actors.render_swarms),
       Toggle::PhysicsActors => (Actors, "Render physics actors", |s| {
         &mut s.actors.render_physics_actors
       }),

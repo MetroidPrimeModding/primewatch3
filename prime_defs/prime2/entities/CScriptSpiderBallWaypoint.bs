@@ -1,0 +1,4 @@
+struct CScriptSpiderBallWaypoint: CScriptWaypoint {
+    // Only the last waypoint of a chain has one, around the whole chain.
+    rstl::optional_object<CAABB> touchBounds = mAabox
+}

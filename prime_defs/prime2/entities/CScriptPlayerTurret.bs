@@ -1,0 +1,4 @@
+struct CScriptPlayerTurret: CActor {
+    // In world space.
+    CAABB touchBounds = mBounds
+}

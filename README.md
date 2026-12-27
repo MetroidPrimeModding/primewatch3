@@ -81,6 +81,11 @@ Start Dolphin, load Metroid Prime, and Prime Watch will attach on its own.
 
 ## Version History
 
+### 2.0.0
+- Substantial internal refactor/cleanup pass
+- Handful of bugfixes (rooms that have been unloaded are now properly removed)
+- Initial Echoes Support
+
 ### 1.7.0
 - Memory stream recording and playback
 - Camera setting editor and playback
