@@ -1,9 +1,12 @@
 //! Deferred menu actions, collected during the egui pass (which only holds
 //! shared borrows) and applied afterwards against the mutable game state.
 
+use std::path::PathBuf;
+
 use super::playback::{Playback, is_recording};
 use super::session::{Session, load_defs};
 use crate::mem::live_reader::LiveReader;
+use crate::mem::reencode::Reencode;
 
 /// Deferred menu action — see [`Session::apply`].
 pub enum MenuAction {
@@ -11,6 +14,9 @@ pub enum MenuAction {
   Attach(u32),
   Detach,
   LoadFromFile,
+  /// Prompts for a recording and a new file to rewrite it into.
+  Reencode,
+  CancelReencode,
   ReloadDefs,
   ReloadScripts,
   /// Prompts for a file and starts recording the attached Dolphin into it.
@@ -21,7 +27,47 @@ pub enum MenuAction {
   GoLive,
 }
 
+/// Not every platform's save dialog adds it. Never redirects onto a file the dialog didn't confirm.
+fn with_recording_extension(path: PathBuf) -> PathBuf {
+  let with_extension = path.with_extension("mstrm");
+  if path.extension().is_none() && !with_extension.exists() {
+    with_extension
+  } else {
+    path
+  }
+}
+
 impl Session {
+  fn start_reencode(&mut self) {
+    if self.reencode.is_some() {
+      return;
+    }
+    let Some(input) = rfd::FileDialog::new()
+      .set_title("Recording to re-encode")
+      .add_filter("Recording", &["mstrm"])
+      .set_directory(".")
+      .pick_file()
+    else {
+      return;
+    };
+    let mut name = input.file_stem().unwrap_or_default().to_os_string();
+    name.push("-reencoded.mstrm");
+    let mut dialog = rfd::FileDialog::new()
+      .set_title("Save the re-encoded recording as")
+      .add_filter("Recording", &["mstrm"])
+      .set_file_name(name.to_string_lossy());
+    if let Some(dir) = input.parent() {
+      dialog = dialog.set_directory(dir);
+    }
+    let Some(output) = dialog.save_file() else {
+      return;
+    };
+    match Reencode::start(input, with_recording_extension(output)) {
+      Ok(job) => self.reencode = Some(job),
+      Err(e) => self.toasts.error(format!("Failed to re-encode: {e}")),
+    }
+  }
+
   pub fn apply(&mut self, action: MenuAction) {
     match action {
       MenuAction::RefreshPids => {
@@ -84,6 +130,12 @@ impl Session {
           }
         }
       }
+      MenuAction::Reencode => self.start_reencode(),
+      MenuAction::CancelReencode => {
+        if let Some(job) = &self.reencode {
+          job.cancel();
+        }
+      }
       MenuAction::StartRecording => {
         let Some(reader) = self.reader.as_mut() else {
           return;
@@ -94,11 +146,7 @@ impl Session {
           .set_directory(".")
           .save_file()
         {
-          // Not every platform's dialog adds it. Never redirect onto a file it didn't confirm.
-          let with_extension = path.with_extension("mstrm");
-          if path.extension().is_none() && !with_extension.exists() {
-            path = with_extension;
-          }
+          path = with_recording_extension(path);
           self.playback = None;
           if let Err(e) = reader.start_recording(path) {
             self.report_recording(Err(e));

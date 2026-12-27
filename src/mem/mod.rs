@@ -10,6 +10,7 @@ pub mod live_reader;
 pub mod math_utils;
 pub mod modules;
 mod recorder_thread;
+pub mod reencode;
 pub mod resource_names;
 pub mod shared_frames;
 pub mod symbols;

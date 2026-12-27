@@ -86,6 +86,18 @@ impl MenuBar<'_> {
       if ui.button("Load from file…").clicked() {
         self.results.menu_actions.push(MenuAction::LoadFromFile);
       }
+      // Elsewhere there is nothing extra to leave out.
+      if cfg!(any(target_os = "linux", windows)) {
+        let idle = self.session.reencode.is_none();
+        let reencode = egui::Button::new("Re-encode recording…");
+        if ui
+          .add_enabled(idle, reencode)
+          .on_hover_text("Shrink an old recording by leaving out what new ones do")
+          .clicked()
+        {
+          self.results.menu_actions.push(MenuAction::Reencode);
+        }
+      }
       ui.separator();
       ui.menu_button("Game version", |ui| {
         let auto = match self.session.detected_version {

@@ -96,7 +96,7 @@ impl Drop for RecorderThread {
 }
 
 /// The stream and effect buffers move, so unlike [`exclusions`] they are zeroed frame by frame.
-fn clear_audio_buffers(_mem: &mut [u8]) {
+pub fn clear_audio_buffers(_mem: &mut [u8]) {
   #[cfg(any(target_os = "linux", windows))]
   if let Some(version) = dolphin_capture::versions::detect(_mem) {
     version.clear_audio_buffers(_mem);
@@ -104,7 +104,7 @@ fn clear_audio_buffers(_mem: &mut [u8]) {
 }
 
 /// The scratch memory that `capture record` leaves out too.
-fn exclusions(_mem: &[u8]) -> Vec<Range<usize>> {
+pub fn exclusions(_mem: &[u8]) -> Vec<Range<usize>> {
   #[cfg(any(target_os = "linux", windows))]
   if let Some(version) = dolphin_capture::versions::detect(_mem) {
     return version.transient_ranges(_mem);

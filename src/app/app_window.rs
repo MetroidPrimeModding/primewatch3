@@ -13,6 +13,7 @@ use crate::ctx::Ctx;
 use crate::inspector::Inspector;
 use crate::mem::globals::{get_main, get_memory_card, get_state_manager, get_tweak_player};
 use crate::mem::live_reader::LiveReader;
+use crate::mem::reencode::Reencode;
 use crate::ui_state;
 
 use super::Panels;
@@ -510,6 +511,10 @@ impl AppWindow {
 
     self.playback_bar(egui_ctx, session, results);
 
+    if let Some(job) = &session.reencode {
+      reencode_window(egui_ctx, job, &mut results.menu_actions);
+    }
+
     // Ephemeral notifications, on top of everything else.
     session.toasts.ui(egui_ctx);
   }
@@ -628,6 +633,20 @@ impl AppWindow {
       results.menu_actions.push(MenuAction::Rewind(frame));
     }
   }
+}
+
+fn reencode_window(egui_ctx: &egui::Context, job: &Reencode, menu_actions: &mut Vec<MenuAction>) {
+  egui::Window::new("Re-encoding")
+    .collapsible(false)
+    .resizable(false)
+    .anchor(egui::Align2::CENTER_CENTER, egui::Vec2::ZERO)
+    .show(egui_ctx, |ui| {
+      ui.label(job.input().display().to_string());
+      ui.add(egui::ProgressBar::new(job.fraction()).show_percentage());
+      if ui.button("Cancel").clicked() {
+        menu_actions.push(MenuAction::CancelReencode);
+      }
+    });
 }
 
 /// A blocking error shown in place of the menu bar while the definitions are missing.

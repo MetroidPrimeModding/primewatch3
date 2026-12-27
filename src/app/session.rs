@@ -2,6 +2,7 @@
 //! everything read out of it.
 
 use std::collections::BTreeMap;
+use std::fs;
 use std::path::Path;
 use std::time::{Duration, Instant};
 
@@ -15,8 +16,10 @@ use crate::mem::game_memory::GameMemory;
 use crate::mem::game_object_utils::{TUniqueID, get_all_objects};
 use crate::mem::game_version::GameVersion;
 use crate::mem::live_reader::{LiveReader, Saved};
+use crate::mem::reencode::Reencode;
 use crate::structs::prime_structs::{GameInstance, GameStructs};
 use crate::toast::Toasts;
+use crate::world::renderer::sidecar_path;
 
 /// `.bs` files and per-revision layouts, relative to the working directory (shipped next
 /// to the binary in releases).
@@ -45,6 +48,7 @@ pub struct Session {
   pub reader: Option<LiveReader>,
   /// With a `reader` too, the view is rewound from live into its recording.
   pub playback: Option<Playback>,
+  pub reencode: Option<Reencode>,
   /// Cleared on any explicit attach/detach/load-from-file so a manual detach
   /// doesn't trigger the auto-reconnect scan meant for a natural disconnect.
   pub awaiting_reconnect: bool,
@@ -130,6 +134,7 @@ impl Session {
       pids,
       reader,
       playback: None,
+      reencode: None,
       awaiting_reconnect: true,
       last_dolphin_poll: Instant::now(),
       structs,
@@ -161,6 +166,43 @@ impl Session {
       Err(e) => {
         eprintln!("Recording failed: {e}");
         self.toasts.error(format!("Recording failed: {e}"));
+      }
+    }
+  }
+
+  fn poll_reencode(&mut self) {
+    let Some(result) = self.reencode.as_mut().and_then(Reencode::poll) else {
+      return;
+    };
+    let Some(job) = self.reencode.take() else {
+      return;
+    };
+    match result {
+      Ok(Some(sizes)) => {
+        let mib = |bytes: u64| bytes as f64 / f64::from(1 << 20);
+        let text = format!(
+          "Re-encoded to {}: {:.1} MiB, was {:.1} MiB",
+          job.output().display(),
+          mib(sizes.after),
+          mib(sizes.before)
+        );
+        println!("{text}");
+        self.toasts.info(text);
+        // Its camera timeline goes with it, without replacing one already there.
+        let (from, to) = (sidecar_path(job.input()), sidecar_path(job.output()));
+        if from.exists()
+          && !to.exists()
+          && let Err(e) = fs::copy(&from, &to)
+        {
+          self
+            .toasts
+            .error(format!("Failed to copy the camera timeline: {e}"));
+        }
+      }
+      Ok(None) => self.toasts.info("Re-encode cancelled"),
+      Err(e) => {
+        eprintln!("Re-encode failed: {e}");
+        self.toasts.error(format!("Re-encode failed: {e}"));
       }
     }
   }
@@ -230,6 +272,7 @@ impl Session {
   /// Moves recording and playback on by `dt` seconds, and takes the latest live image unless
   /// the view is rewound.
   pub fn advance(&mut self, dt: f32) {
+    self.poll_reencode();
     if let Some(result) = self.reader.as_mut().and_then(LiveReader::poll_recording) {
       self.report_recording(result);
       self.finish_following();

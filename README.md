@@ -81,6 +81,12 @@ Start Dolphin, load Metroid Prime, and Prime Watch will attach on its own.
 
 ## Version History
 
+### 2.0.1
+- Reduced the size of memory recordings (echoes by about 60%, prime 1 by about 30%)
+- Added a 're-encode' option to re-encode memory recordings
+  - Applies the latest space savings to old recordings
+  - Removes extra keyframes, if they were added from rewinding during recording
+
 ### 2.0.0
 - Substantial internal refactor/cleanup pass
 - Handful of bugfixes (rooms that have been unloaded are now properly removed)

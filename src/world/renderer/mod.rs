@@ -54,6 +54,7 @@ pub use types::{
 };
 
 mod timeline;
+pub use timeline::sidecar_path;
 mod timeline_settings;
 mod timeline_ui;
 mod types;

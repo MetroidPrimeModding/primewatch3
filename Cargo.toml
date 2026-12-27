@@ -3,7 +3,7 @@ members = [".", "memstream", "dolphin-capture"]
 
 [package]
 name = "primewatch3"
-version = "2.0.0"
+version = "2.0.1"
 edition = "2024"
 
 [dependencies]
