@@ -248,13 +248,19 @@ mod tests {
   /// The platform-collision dump: editor id `0x0014009B` is a platform with a
   /// `treeGroup`, Samus standing on it.
   fn load_platform_dump() -> Option<GameMemory> {
-    load_dump("PRIMEWATCH_PLATFORM_RAW", "prime1/GM8E01_00/mem1_platform_collision.raw")
+    load_dump(
+      "PRIMEWATCH_PLATFORM_RAW",
+      "prime1/GM8E01_00/mem1_platform_collision.raw",
+    )
   }
 
   /// `mem1_stone_toad.raw`: Samus standing on a `CPuddleToadGamma`, whose
   /// `GetCollisionPrimitive` override returns a `dcln` OBB group.
   fn load_stone_toad_dump() -> Option<GameMemory> {
-    load_dump("PRIMEWATCH_STONE_TOAD_RAW", "prime1/GM8E01_00/mem1_stone_toad.raw")
+    load_dump(
+      "PRIMEWATCH_STONE_TOAD_RAW",
+      "prime1/GM8E01_00/mem1_stone_toad.raw",
+    )
   }
 
   #[test]
