@@ -1,0 +1,17 @@
+// The SDK's records of linked RELs. `OSLink` rewrites `sectionInfoOffset` and each section's `offset` from file offsets to addresses.
+struct OSModuleInfo {
+    u32 id = id
+    OSModuleLink link = link
+    u32 numSections = numSections
+    u32 sectionInfoOffset = sectionInfoOffset
+}
+
+struct OSModuleLink {
+    *OSModuleInfo next = next
+}
+
+struct OSSectionInfo {
+    size 0x8
+    u32 offset = offset
+    u32 size = size
+}

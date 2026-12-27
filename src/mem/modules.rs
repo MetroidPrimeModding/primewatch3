@@ -7,6 +7,7 @@
 use crate::ctx::Ctx;
 use crate::mem::game_version::Game;
 use crate::mem::symbols::{ModuleSymbols, SymbolTable};
+use crate::structs::prime_structs::GameInstance;
 
 /// `__OSModuleInfoList.head`.
 const MODULE_LIST_HEAD: u32 = 0x8000_30C8;
@@ -66,32 +67,35 @@ fn loaded_sections<'a>(ctx: &Ctx<'a>, symbols: &'a SymbolTable) -> Vec<LoadedSec
   let mut sections = Vec::new();
   let mut next = ctx.mem.read_u32(MODULE_LIST_HEAD);
   for _ in 0..MAX_MODULES {
-    let Some(module) = next.filter(|&m| m >= 0x8000_0000) else {
+    let Some(address) = next.filter(|&m| m >= 0x8000_0000) else {
       break;
     };
-    read_sections(ctx, symbols, module, &mut sections);
-    next = ctx.mem.read_u32(module.wrapping_add(4));
+    let info = GameInstance::new(address, "OSModuleInfo");
+    read_sections(ctx, symbols, &info, &mut sections);
+    next = info
+      .get_member(ctx, "link")
+      .and_then(|link| link.get_member(ctx, "next"))
+      .map(|module| module.address);
   }
   sections
 }
 
-/// Appends the sections of the `OSModuleInfo` at `info`: `{ u32 id; link { next, prev };
-/// u32 numSections; u32 sectionInfoOffset; .. }`.
+/// Appends the sections of the `OSModuleInfo` at `info`.
 fn read_sections<'a>(
   ctx: &Ctx,
   symbols: &'a SymbolTable,
-  info: u32,
+  info: &GameInstance,
   sections: &mut Vec<LoadedSection<'a>>,
 ) -> Option<()> {
-  let word = |i: u32| ctx.mem.read_u32(info.wrapping_add(i * 4));
-  let module = symbols.module(word(0)?)?;
-  let count = word(3)?.min(MAX_SECTIONS);
-  let table = word(4)?;
+  let word = |of: &GameInstance, name: &str| of.get_member(ctx, name)?.read_u32(ctx);
+  let module = symbols.module(word(info, "id")?)?;
+  let count = word(info, "numSections")?.min(MAX_SECTIONS);
+  let table = GameInstance::new(word(info, "sectionInfoOffset")?, "OSSectionInfo");
   for index in 0..count {
-    let entry = table.wrapping_add(index * 8);
+    let section = table.element(ctx, index);
     // Bit 0 flags an executable section.
-    let start = ctx.mem.read_u32(entry)? & !1;
-    let size = ctx.mem.read_u32(entry.wrapping_add(4))?;
+    let start = word(&section, "offset")? & !1;
+    let size = word(&section, "size")?;
     if start >= 0x8000_0000 && size != 0 {
       sections.push(LoadedSection {
         start,
@@ -125,7 +129,12 @@ mod tests {
       )
       .unwrap();
     let mut structs = GameStructs::new_empty();
-    structs.version = GameVersion::EchoesNtscU;
+    structs
+      .load_from_dir(
+        concat!(env!("CARGO_MANIFEST_DIR"), "/prime_defs"),
+        GameVersion::EchoesNtscU,
+      )
+      .unwrap();
     structs.symbols = Some(Rc::new(symbols));
     structs
   }
