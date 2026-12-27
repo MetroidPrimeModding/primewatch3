@@ -3,7 +3,8 @@
 //! capture record --out FILE [--addr 0x80xxxxxx] [--format delta|raw] [--frames N] [--seconds N]
 //!                [--pid N] [--threads N] [--level N]
 //!                [--page-size N] [--chunk-frames N] [--group-frames N] [--budget MULT]
-//!                [--key-segment BYTES] [--shuffle] [--keep-render] [--exclude ADDR:LEN]...   (delta only)
+//!                [--key-segment BYTES] [--shuffle]
+//!                [--keep-scratch] [--exclude ADDR:LEN]...   (the last two: delta only)
 //! ```
 //! With `-- CMD ARGS...` (last), `record` spawns Dolphin itself, attaches as soon as its CPU
 //! thread exists, and terminates it when the capture ends.
@@ -11,8 +12,9 @@
 //! Without `--addr` the game revision is detected from memory and its
 //! `CGraphics::mFrameCounter` is used.
 //!
-//! By default `delta` leaves out the GX FIFO and skinning scratch buffers (they read back as
-//! zeros); `--keep-render` records them.
+//! By default `delta` leaves out the GX FIFO, the skinning or GPUMemory scratch, the spare
+//! framebuffer, the audio sample buffers and the main thread's stack (they read back as zeros);
+//! `--keep-scratch` records them.
 //!
 //! `raw` writes a `memstream::rawcap` file (every frame zstd'd independently, in parallel);
 //! `delta` writes the final paged XOR-delta stream directly.
@@ -38,7 +40,7 @@ mod app {
   #[cfg(windows)]
   use dolphin_capture::win::{WatchpointDriver, discover_counters, find_dolphin};
   use dolphin_capture::{FrameDriver, stop};
-  use memstream::{Config, Recorder, rawcap};
+  use memstream::{Config, DeferredRecorder, rawcap};
   use std::collections::BTreeMap;
   use std::fs::File;
   use std::io::{self, BufWriter};
@@ -74,7 +76,7 @@ mod app {
     chunk_frames: Option<usize>,
     no_shuffle: bool,
     shuffle: bool,
-    keep_render: bool,
+    keep_scratch: bool,
     group_frames: Option<usize>,
     key_segment: Option<usize>,
     budget: Option<usize>,
@@ -112,7 +114,7 @@ mod app {
         "--chunk-frames" => a.chunk_frames = val()?.parse().ok(),
         "--no-shuffle" => a.no_shuffle = true,
         "--shuffle" => a.shuffle = true,
-        "--keep-render" => a.keep_render = true,
+        "--keep-scratch" => a.keep_scratch = true,
         "--group-frames" => a.group_frames = val()?.parse().ok(),
         "--key-segment" => a.key_segment = val()?.parse().ok(),
         "--budget" => a.budget = val()?.parse().ok(),
@@ -211,27 +213,33 @@ mod app {
       cfg.max_chain_bytes = a.budget.unwrap_or(0) * mem_size;
       cfg.zstd_level = a.level.unwrap_or(cfg.zstd_level);
       cfg.shuffle = a.shuffle;
-      let mut ranges = a.exclude.clone();
-      if !a.keep_render {
-        match driver.version() {
-          Some(v) => {
-            eprintln!(
-              "excluding render scratch for {} (use --keep-render to record it)",
-              v.id
-            );
-            ranges.extend_from_slice(v.render_buffers);
-          }
-          None => eprintln!("warning: revision not recognised, recording the render buffers"),
-        }
-      }
-      cfg.exclude = ranges
+      let explicit: Vec<_> = a
+        .exclude
         .iter()
         .map(|&(addr, len)| {
           let start = (addr & 0x7FFF_FFFF) as usize;
           start..(start + len as usize).min(mem_size)
         })
         .collect();
-      let mut rec = Recorder::new(file, cfg)?;
+      let keep_scratch = a.keep_scratch;
+      let version = driver.version();
+      cfg.exclude = explicit;
+      if !keep_scratch {
+        match version {
+          Some(v) => eprintln!(
+            "excluding scratch memory for {} (use --keep-scratch to record them)",
+            v.id
+          ),
+          None => {
+            eprintln!("warning: revision not recognised, recording scratch memory")
+          }
+        }
+      }
+      let mut rec = DeferredRecorder::new(file, cfg, move |mem: &[u8]| {
+        version
+          .filter(|_| !keep_scratch)
+          .map_or_else(Vec::new, |v| v.transient_ranges(mem))
+      });
       thread::spawn(move || {
         for job in job_rx {
           rec.push_frame(job.frame_no, 0, &job.buf)?;

@@ -5,6 +5,7 @@
 //! - [`Recorder`] / [`Reader`]: the paged XOR-delta stream (see [`format`]).
 //! - [`synth`]: deterministic fake gameplay, for tests and benchmarks without a capture.
 
+pub mod deferred;
 pub mod format;
 mod par;
 pub mod rawcap;
@@ -13,6 +14,7 @@ pub mod recorder;
 pub mod synth;
 mod varint;
 
+pub use deferred::DeferredRecorder;
 pub use format::Config;
 pub use reader::Reader;
 pub use recorder::Recorder;

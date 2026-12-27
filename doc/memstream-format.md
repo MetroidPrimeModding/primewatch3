@@ -121,8 +121,8 @@ it was slightly worse.
 ## Excluded ranges
 
 Ranges listed in the header are not recorded and read back as zeros in every frame. This is
-used to drop the GX FIFO and skinning scratch buffers (about 70% of changed bytes in Metroid
-Prime, and not useful for inspection).
+used to drop the GX FIFO and the skinning (Prime 1) or `GPUMemory` (Echoes) scratch buffers, the spare framebuffer, the
+audio sample buffers and the main thread's stack (most of the changed bytes in both games, and not useful for inspection).
 
 - A page that lies entirely inside an excluded range is never stored.
 - A page that is partly excluded is compared and stored with the excluded bytes zeroed.

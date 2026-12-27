@@ -3,12 +3,13 @@
 
 use std::fs::File;
 use std::io::{self, BufWriter};
+use std::ops::Range;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::thread::{self, JoinHandle};
 
-use memstream::{Config, Recorder};
+use memstream::{Config, DeferredRecorder};
 
 use crate::mem::dolphin_memory::DOLPHIN_MEMORY_SIZE;
 use crate::mem::shared_frames::Mapping;
@@ -94,22 +95,13 @@ impl Drop for RecorderThread {
   }
 }
 
-fn config(_first_frame: &[u8]) -> Config {
-  #[allow(unused_mut)]
-  let mut config = Config::new(DOLPHIN_MEMORY_SIZE);
-  // Leave out the render scratch buffers, as `capture record` does.
+/// The scratch memory that `capture record` leaves out too.
+fn exclusions(_mem: &[u8]) -> Vec<Range<usize>> {
   #[cfg(any(target_os = "linux", windows))]
-  if let Some(version) = dolphin_capture::versions::detect(_first_frame) {
-    config.exclude = version
-      .render_buffers
-      .iter()
-      .map(|&(addr, len)| {
-        let start = (addr & 0x7FFF_FFFF) as usize;
-        start..start + len as usize
-      })
-      .collect();
+  if let Some(version) = dolphin_capture::versions::detect(_mem) {
+    return version.transient_ranges(_mem);
   }
-  config
+  Vec::new()
 }
 
 fn write(
@@ -118,7 +110,7 @@ fn write(
   inbox: Receiver<Message>,
   recycle: Sender<Vec<u8>>,
 ) -> io::Result<()> {
-  let mut recorder: Option<Recorder<BufWriter<File>>> = None;
+  let mut recorder = None;
   for message in inbox {
     match message {
       Message::Frame {
@@ -130,10 +122,8 @@ fn write(
           Some(r) => r,
           None => {
             let file = BufWriter::new(File::create(path)?);
-            let new = recorder.insert(Recorder::new(file, config(&mem))?);
-            // The header must be on disk before the app is told there are frames.
-            new.cut()?;
-            new
+            let config = Config::new(DOLPHIN_MEMORY_SIZE);
+            recorder.insert(DeferredRecorder::new(file, config, exclusions))
           }
         };
         recorder.push_frame(frame_no, flags, &mem)?;
