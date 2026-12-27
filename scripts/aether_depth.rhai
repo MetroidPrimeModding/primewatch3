@@ -12,7 +12,7 @@
 // then `CheckFalling` runs on the new position.
 //
 // Two small per-step offsets, both confirmed against a frame-by-frame trace
-// (`primewatch3 --trace-player`, fall matched to ~6e-6):
+// (fall matched to ~6e-6):
 //   - `MoveObjectAnalytical` shortens every move by mMinimumTranslationDelta
 //     (0.002): the whole dt*v vector (x, y and z) is scaled by
 //     max(|dt*v| - 0.002, 0) / |dt*v|.

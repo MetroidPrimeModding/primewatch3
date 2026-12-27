@@ -17,7 +17,6 @@ pub enum Game {
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct GameFeatures {
   pub ball_camera_failsafe: bool,
-  pub trace: bool,
 }
 
 impl Game {
@@ -43,7 +42,6 @@ impl Game {
     let prime1 = self == Game::Prime1;
     GameFeatures {
       ball_camera_failsafe: prime1,
-      trace: prime1,
     }
   }
 

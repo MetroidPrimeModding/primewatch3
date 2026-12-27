@@ -38,7 +38,6 @@ use app_window::AppWindow;
 use input::InputState;
 use objects_window::ObjectsWindow;
 use session::Session;
-pub use session::{DEFS_DIR, load_defs};
 
 /// Build the event loop and run the app.
 pub fn run() -> Result<(), Box<dyn Error>> {
